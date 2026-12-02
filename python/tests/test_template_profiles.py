@@ -15,9 +15,11 @@ import yaml
 
 from helpers import git, render
 from repo_standard.check import CheckOptions, run_check
-from repo_standard.config import load_answers, load_config
+from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.data import check_data
 from repo_standard.docs import check_agents, check_placeholders
+from repo_standard.drift import check_version_sync
+from repo_standard.review import evaluate_review_record
 
 pytestmark = pytest.mark.slow
 PROFILES = ["python", "rust", "mixed", "assets"]
@@ -99,6 +101,7 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
     out = renderer(forge=forge)
     answers = load_answers(out)
     assert load_config(out).forge == answers["forge"] == forge
+    assert load_config(out).review_policy == answers["review_policy"] == "model-record"
     workflow_dir = out / f".{forge}/workflows"
     other_dir = ".github" if forge == "forgejo" else ".forgejo"
     assert not (out / other_dir / "workflows").exists()
@@ -145,6 +148,7 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
             events = workflow["on"]["pull_request_target"]["types"]
             assert events == ["opened", "reopened", "synchronize", "edited"]
             assert "repo-standard review --forge forgejo" in script
+            assert job["steps"][0]["env"]["REVIEW_POLICY"] == "model-record"
             assert "checkout" not in script
             assert "clone" not in script
         else:
@@ -157,6 +161,55 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
             if name == "quality":
                 assert "uvx --from rust-just just check" in check["run"]
                 assert "gitleaks version" in check["run"]
+
+
+@pytest.mark.parametrize("policy", ["model-record", "owner-approval"])
+def test_github_review_workflow(renderer: Callable[..., Path], policy: str) -> None:
+    out = renderer(review_policy=policy)
+    workflow = yaml.load(
+        (out / ".github/workflows/review.yml").read_text(),
+        Loader=yaml.BaseLoader,  # noqa: S506
+    )
+    assert load_config(out).review_policy == load_answers(out)["review_policy"] == policy
+    inputs = workflow["jobs"]["review"]["with"]
+    assert inputs["review-policy"] == policy
+    if policy == "model-record":
+        assert "edited" in workflow["on"]["pull_request"]["types"]
+        assert "bootstrap-maintainers" not in inputs
+        head = "a" * 40
+        body = (out / ".github/pull_request_template.md").read_text()
+        body = (
+            body.replace("Implementing model:", "Implementing model: Model A")
+            .replace("Reviewing model: pending", "Reviewing model: Model B")
+            .replace("Reviewed head SHA:", f"Reviewed head SHA: {head}")
+        )
+        assert evaluate_review_record(body, head)[0]
+    else:
+        assert workflow["on"]["pull_request_review"]["types"] == ["submitted", "dismissed"]
+        assert inputs["bootstrap-maintainers"]
+
+
+def test_review_policy_config_sync(renderer: Callable[..., Path]) -> None:
+    out = renderer(forge="forgejo", review_policy="owner-approval")
+    config_path = out / ".repo-standard.toml"
+    answers = load_answers(out)
+    cfg = load_config(out)
+    workflow = (out / ".forgejo/workflows/review.yml").read_text()
+    assert "REVIEW_POLICY: owner-approval" in workflow
+    assert cfg.review_policy == answers["review_policy"] == "owner-approval"
+    assert check_version_sync(out, cfg, answers) == []
+
+    text = config_path.read_text()
+    config_path.write_text(text.replace('review_policy = "owner-approval"\n', ""))
+    cfg = load_config(out)
+    assert cfg.review_policy == "model-record"
+    assert [item.rule for item in check_version_sync(out, cfg, answers)] == [
+        "STD-001.review-policy-mismatch"
+    ]
+
+    config_path.write_text(text.replace("owner-approval", "invalid"))
+    with pytest.raises(ConfigError, match="review_policy"):
+        load_config(out)
 
 
 @pytest.mark.parametrize("profile", PROFILES)

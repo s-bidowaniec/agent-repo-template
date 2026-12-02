@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
   pull-requests: read
+@% if review_policy == 'owner-approval' %@
+  issues: read
+@% endif %@
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -19,7 +22,7 @@ jobs:
     runs-on: ebony
     timeout-minutes: 20
     steps:
-      - name: Verify the review record
+      - name: Verify review evidence for the head SHA
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -28,7 +31,12 @@ jobs:
           STANDARD_SHA: "@{ standard_sha }@"
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BOOTSTRAP: ${{ github.repository_owner }}
+          REVIEW_POLICY: @{ review_policy }@
         run: |
           export GITHUB_SERVER_URL="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
           uvx --no-config --from "git+https://github.com/$STANDARD_REPO.git@$STANDARD_SHA" \
-            repo-standard review --forge forgejo --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
+            repo-standard review --forge forgejo --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" --review-policy "$REVIEW_POLICY" \
+            --base-sha "$BASE_SHA" --bootstrap-maintainers "$BOOTSTRAP"

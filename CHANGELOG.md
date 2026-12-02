@@ -10,6 +10,12 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
   `just check`, and a trusted-base review gate that validates the PR review record against the
   current head SHA. GitHub remains the default.
 
+### Changed
+
+- Both forges default to `review_policy = "model-record"`. The review gate checks the live PR
+  description for an independent review of the current head. Repositories can opt into
+  `owner-approval` to require maintainer approval or attestation.
+
 ## [1.0.0rc9] - 2026-12-02
 
 Supersedes `v1.0.0rc8`, which was tagged by mistake with a broken test module (syntax error) and must not be used. Content is otherwise the rc8 list below.

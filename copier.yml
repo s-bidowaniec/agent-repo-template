@@ -89,6 +89,11 @@ forge:
   help: Hosting forge (the Forgejo runner supplies the server and API URLs)
   choices: [github, forgejo]
   default: github
+review_policy:
+  type: str
+  help: Evidence required by the pull request review gate
+  choices: [model-record, owner-approval]
+  default: model-record
 forgejo_url:
   type: str
   when: "@{ forge == 'forgejo' }@"

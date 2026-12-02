@@ -17,5 +17,4 @@
 - Reviewed head SHA:
 - Findings and resolution:
 
-An independent review by a different model must cover the current PR head. Fill in the review
-record after review, then squash-merge once the required checks pass.
+Record the independent review by a different model and the exact PR head SHA it reviewed.

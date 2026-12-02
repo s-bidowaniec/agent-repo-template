@@ -2,6 +2,7 @@ schema_version = "repo-standard-config/1"
 standard_version = "@{ standard_version }@"
 profile = "@{ profile }@"
 forge = "@{ forge }@"
+review_policy = "@{ review_policy }@"
 capabilities = [@{ capabilities | map('tojson') | join(', ') }@]
 python_floor = "@{ python_floor }@"
 python_layout = "@{ python_layout }@"
