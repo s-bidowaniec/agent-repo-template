@@ -5,7 +5,7 @@
 schema_version = "repo-standard-manifest/1"
 
 exact = [
-  ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml",
+  ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml", ".github/workflows/review.yml",
   ".github/pull_request_template.md", ".github/labels.yml", ".github/ISSUE_TEMPLATE/*",
   ".standard/ruff.toml", ".standard/toolchain.toml", "CLAUDE.md", "CONTRIBUTING.md",
   "SECURITY.md", "CODE_OF_CONDUCT.md", "docs/coding-style.md", "docs/PLATFORM_CONTRACT.md",

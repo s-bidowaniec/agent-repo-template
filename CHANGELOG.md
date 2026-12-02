@@ -4,6 +4,18 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc8] - 2026-12-02
+
+### Security
+
+- The public registry (`standard/namespaces.toml`, `docs/NAMESPACES.md`) and ownership text no longer name private repositories. The real inventory is supplied privately with `repo-standard check --registry FILE` (or `REPO_STANDARD_REGISTRY`); without it, code is checked against the prefixes declared in `.repo-standard.toml`. Tags `v1.0.0rc1` to `v1.0.0rc7` still contain the earlier registry.
+
+### Changed
+
+- Review gate: maintainers come from the base commit's CODEOWNERS (with an explicit bootstrap input), the latest decisive review of each reviewer counts, and `review.yml` re-runs on `pull_request_review`.
+- Conformance passes `--merge-base origin/<base>` on pull requests; a baseline that cannot be read at the base fails closed, a missing one is empty.
+- Test: `copier update` with `adopt_existing=true` preserves repository-owned files.
+
 ## [1.0.0rc7] - 2026-12-02
 
 ### Fixed

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -154,11 +155,16 @@ def test_registry_has_no_prefix_collisions_and_docs_are_generated() -> None:
     assert generated == committed
 
 
-def test_name_scan_flags_wrong_prefixes(tmp_path: Path) -> None:
+def test_name_scan_uses_a_supplied_registry(tmp_path: Path) -> None:
     _w(
         tmp_path,
         "python/src/x/server.py",
-        'import os\nos.environ.get("OTHER_THING")\nos.environ["MCP_CAD_OK"]\n@mcp.tool(name="mesh_summary")\ndef f(): ...\n',
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["MCP_CAD_OK"]\n@mcp.tool(name="mesh_summary")\n@mcp.tool(name="zzz_other")\ndef f(): ...\n',
+    )
+    registry = tmp_path / "private.toml"
+    registry.write_text(
+        'generic_env = ["HOME"]\n[[repos]]\nrepo = "svc"\nmcp_prefix = "cadmesh_"\nmcp_deprecated_aliases = ["mesh_"]\nenv_prefix = "MCP_CAD_"\nstatus = "active"\n',
+        encoding="utf-8",
     )
     cfg = RepoConfig(
         "1",
@@ -174,11 +180,44 @@ def test_name_scan_flags_wrong_prefixes(tmp_path: Path) -> None:
         "b",
         "e",
     )
-    found = names.check_names(tmp_path, cfg, "spatial-cad-mcp")
-    rules = {(f.rule, f.detail) for f in found}
+    rules = {(f.rule, f.detail) for f in names.check_names(tmp_path, cfg, "svc", registry)}
     assert ("STD-050.env-name", "OTHER_THING") in rules
-    assert not any(d == "MCP_CAD_OK" for _, d in rules)
-    assert not any(d == "mesh_summary" for _, d in rules)  # deprecated alias is allowed
+    assert ("STD-050.mcp-name", "zzz_other") in rules
+    assert not any(d in ("MCP_CAD_OK", "mesh_summary") for _, d in rules)  # alias is allowed
+    unknown = names.check_names(tmp_path, cfg, "not-listed", registry)
+    assert [f.rule for f in unknown] == ["STD-050.unregistered"]
+
+
+def test_without_a_registry_the_declared_prefixes_apply(tmp_path: Path) -> None:
+    _w(
+        tmp_path,
+        "python/src/x/server.py",
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n@mcp.tool(name="demo_a")\n@mcp.tool(name="zzz_b")\ndef f(): ...\n',
+    )
+    cfg = RepoConfig(
+        "1", "python", (), "3.12", "python/src", "private", "MIT", "DEMO", "demo_", 120, "b", "e"
+    )
+    rules = {(f.rule, f.detail) for f in names.check_names(tmp_path, cfg, "anything")}
+    assert rules == {("STD-050.env-name", "OTHER_THING"), ("STD-050.mcp-name", "zzz_b")}
+
+
+def test_public_tree_names_no_private_repository() -> None:
+    root = Path(__file__).resolve().parents[2]
+    parts = ["mesh" + "forge", "qgis" + "-maps", "hydro" + "-(core|profiles|reports)", "house" + "-patterns", "droid" + "ops", "agent" + "-platform", "agent" + "-setup"]
+    banned = re.compile("|".join(parts), re.I)
+        r"meshforge|qgis-maps|hydro-(core|profiles|reports)|house-patterns|droidops|agent-platform|agent-setup",
+        re.I,
+    )
+    for path in [
+        *root.glob("standard/**/*"),
+        *root.glob("template/**/*"),
+        *root.glob("docs/**/*"),
+        *root.glob("python/src/**/*.py"),
+        root / "README.md",
+        root / "AGENTS.md",
+    ]:
+        if path.is_file():
+            assert not banned.search(path.read_text(errors="ignore")), path
 
 
 def test_review_gate_binds_to_the_head_sha() -> None:

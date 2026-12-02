@@ -47,3 +47,34 @@ def test_missing_managed_file_is_reported(template_src: Path, tmp_path: Path) ->
     dst = render(template_src, tmp_path / "proj", profile="python")
     (dst / "CONTRIBUTING.md").unlink()
     assert "STD-001.managed-missing" in {f.rule for f in check_drift(dst)}
+
+
+def test_update_with_adopt_existing_never_deletes_repository_files(tmp_path: Path) -> None:
+    template_src = make_template(tmp_path / "tpl")
+    dst = render(template_src, tmp_path / "proj", profile="mixed", adopt_existing="true")
+    owned = {
+        "README.md": "# mine\n",
+        "pyproject.toml": "[project]\nname = 'mine'\n",
+        "Cargo.toml": "[workspace]\n",
+        "crates/mine/src/lib.rs": "// mine\n",
+        "python/src/mine/__init__.py": "# mine\n",
+        "justfile": "default:\n\t@true\n",
+        "docs/adr/0001-mine.md": "# adr\n",
+    }
+    for rel, text in owned.items():
+        path = dst / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(dst, "init", "-q", "-b", "main")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "adopted")
+    contributing = template_src / "template" / "CONTRIBUTING.md"
+    contributing.write_text(contributing.read_text() + "\nAnother rule.\n")
+    git(template_src, "commit", "-qam", "standard change")
+    git(template_src, "tag", "v1.0.0rc2")
+    run_update(
+        dst, vcs_ref="v1.0.0rc2", defaults=True, overwrite=True, quiet=True, skip_answered=True
+    )
+    for rel, text in owned.items():
+        assert (dst / rel).read_text() == text, rel
+    assert "Another rule." in (dst / "CONTRIBUTING.md").read_text()

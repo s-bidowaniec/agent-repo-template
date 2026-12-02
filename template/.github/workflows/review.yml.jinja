@@ -1,0 +1,25 @@
+name: review
+
+# Re-evaluated on every push and on every submitted or dismissed review, so a new approval
+# changes the gate without a manual rerun. Attestation comments need a manual rerun of this job.
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-review.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      standard-sha: @{ standard_sha }@
+      bootstrap-maintainers: @{ owner }@
+    permissions:
+      contents: read
+      pull-requests: read

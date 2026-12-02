@@ -39,10 +39,13 @@ jobs:
         env:
           STANDARD_REPO: ${{ inputs.standard-repo }}
           STANDARD_SHA: ${{ inputs.standard-sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
+          extra=()
+          if [ -n "$BASE_REF" ]; then extra=(--merge-base "origin/$BASE_REF"); fi
           uvx --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
-            repo-standard check --root . --format json --baseline .standard/baseline.json \
-            --expect-standard-sha "$STANDARD_SHA" --report-dir "$RUNNER_TEMP/conformance" --github-summary
+            repo-standard check --root . --format json \
+            "${extra[@]}" --expect-standard-sha "$STANDARD_SHA" --report-dir "$RUNNER_TEMP/conformance" --github-summary
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

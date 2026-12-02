@@ -33,7 +33,9 @@ def test_no_unsafe_triggers_and_least_privilege(path: Path) -> None:
     assert "pull_request_target" not in text
     assert "continue-on-error" not in text
     assert re.search(r"^permissions:\n\s+contents: read", text, re.M)
-    assert "timeout-minutes" in text
+    assert (
+        "timeout-minutes" in text or "runs-on" not in text
+    )  # call-only files delegate to the callee
 
 
 def test_reusable_workflows_use_workflow_call() -> None:
@@ -46,7 +48,10 @@ def test_caller_exposes_stable_aggregate_names() -> None:
     assert "name: quality / gate" in text
     assert "if: always()" in text
     assert re.search(r"^  standard:\n", text, re.M)
-    assert re.search(r"^  review:\n", text, re.M)
+    assert not re.search(r"^  review:\n", text, re.M)  # the review gate lives in review.yml
+    review = (ROOT / "template/.github/workflows/review.yml.jinja").read_text()
+    assert "pull_request_review:" in review
+    assert re.search(r"^  review:\n", review, re.M)
     assert (ROOT / ".github/workflows/reusable-review.yml").read_text().count("name: gate") == 1
     assert "name: conformance" in (ROOT / ".github/workflows/reusable-conformance.yml").read_text()
 
@@ -60,3 +65,20 @@ def test_author_checkbox_cannot_satisfy_review_gate() -> None:
     head = "e" * 40
     body_only = [{"user": {"login": "author"}, "body": f"- [x] reviewed review-attested: {head}"}]
     assert not review.evaluate([], body_only, {"owner"}, head)[0]
+
+
+def test_review_uses_latest_decision_and_base_owners() -> None:
+    head = "f" * 40
+    owners = {"maint"}
+    approve = {"state": "APPROVED", "user": {"login": "maint"}, "commit_id": head}
+    changes = {"state": "CHANGES_REQUESTED", "user": {"login": "maint"}, "commit_id": head}
+    assert review.evaluate([approve], [], owners, head)[0]
+    assert not review.evaluate([approve, changes], [], owners, head)[0]
+    assert review.evaluate([changes, approve], [], owners, head)[0]
+    assert not review.evaluate([approve], [], {"someone-else"}, head)[0]
+
+
+def test_review_workflow_does_not_read_codeowners_from_the_checkout() -> None:
+    text = (ROOT / ".github/workflows/reusable-review.yml").read_text()
+    assert "--codeowners" not in text
+    assert "--base-sha" in text

@@ -31,22 +31,43 @@ def apply_baseline(findings: list[Finding], baseline: set[str]) -> tuple[list[Fi
 
 
 def baseline_at(root: Path, rel: str, ref: str) -> set[str] | None:
-    """Return the baseline fingerprints at git ``ref`` or None when the file did not exist."""
+    """Return baseline fingerprints at ``ref``: empty when the file is absent there, None on lookup failure."""
+    resolved = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if resolved.returncode != 0:
+        return None
+    exists = subprocess.run(
+        ["git", "cat-file", "-e", f"{ref}:{rel}"], cwd=root, capture_output=True, check=False
+    )
+    if exists.returncode != 0:
+        return set()
     run = subprocess.run(
         ["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True, check=False
     )
-    if run.returncode != 0:
+    try:
+        return {str(f["fingerprint"]) for f in json.loads(run.stdout).get("findings", [])}
+    except (ValueError, KeyError, TypeError):
         return None
-    return {str(f["fingerprint"]) for f in json.loads(run.stdout).get("findings", [])}
 
 
 def check_expansion(root: Path, rel: str, merge_base: str | None) -> list[Finding]:
-    """Report baseline entries that were not present at the merge base."""
+    """Report baseline entries not present at the merge base; fail closed when the base is unreadable."""
     if not merge_base:
         return []
     before = baseline_at(root, rel, merge_base)
     if before is None:
-        return []
+        return [
+            Finding(
+                "STD-020.baseline-lookup",
+                rel,
+                "cannot read the baseline at the merge base; refusing to compare",
+                detail="lookup",
+            )
+        ]
     added = load_baseline(root, rel) - before
     if added:
         return [

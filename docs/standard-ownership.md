@@ -3,15 +3,16 @@
 | Concern | Owner | Source of truth |
 | --- | --- | --- |
 | Policy, template, checker, toolchain pins, reusable CI | agent-repo-template | this repository |
-| Runtime libraries, wire schemas, runtime vectors | agent-platform | its own repository |
-| Hydraulic formats and vectors | hydro-core | its own repository |
-| Private style packs | house-patterns | its own repository |
-| Machine installation, private inventory, update orchestration | agent-setup (private) | private repository |
-| Namespace registry (until agent-platform ships one) | agent-repo-template | `standard/namespaces.toml` |
+| Runtime libraries, wire schemas, runtime vectors | a dedicated runtime repository | its own repository |
+| Domain formats and their vectors | the repository that owns the format | its own repository |
+| Private assets | a private assets repository | its own repository |
+| Machine installation, private inventory, update orchestration | a private setup repository | private repository |
+| Namespace registry mechanism | agent-repo-template | `standard/namespaces.toml` (generic example) |
+| Namespace registry of real repositories | the owner, privately | file passed with `--registry` |
 
 ## Version axes
 
-Standard release (`vX.Y.Z` here), runtime release (agent-platform) and wire contracts
+Standard release (`vX.Y.Z` here), runtime release (runtime repository) and wire contracts
 (`platform-contract/1`) are versioned independently. A formatting rule never bumps a wire contract.
 A patch release cannot add a new blocking rule.
 

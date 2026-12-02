@@ -1,4 +1,4 @@
-"""Markdown link and anchor checker, ported from the MeshForge documentation checker.
+"""Markdown link and anchor checker, ported from a mature in-house documentation checker.
 
 Git mode requires link targets to be tracked, so a link cannot pass only because an
 untracked local file exists. ``check_tree`` returns one plain-text line per problem.

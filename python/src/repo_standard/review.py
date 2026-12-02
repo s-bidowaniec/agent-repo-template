@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import subprocess
@@ -36,6 +37,20 @@ def _gh(args: list[str]) -> list[dict[str, Any]]:
     return [item for chunk in re.split(r"(?<=\])\s*(?=\[)", text) for item in json.loads(chunk)]
 
 
+DECISIVE = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+
+
+def latest_decisions(reviews: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
+    """Return each reviewer's latest decisive review (later reviews replace earlier ones)."""
+    latest: dict[str, Mapping[str, Any]] = {}
+    for review in reviews:
+        if review.get("state") not in DECISIVE:
+            continue
+        user = str((review.get("user") or {}).get("login", "")).lower()
+        latest[user] = review
+    return latest
+
+
 def evaluate(
     reviews: Sequence[Mapping[str, Any]],
     comments: Sequence[Mapping[str, Any]],
@@ -43,11 +58,14 @@ def evaluate(
     head_sha: str,
 ) -> tuple[bool, str]:
     """Decide the review gate from API payloads (pure function; tested with fixtures)."""
-    for review in reviews:
-        user = str((review.get("user") or {}).get("login", "")).lower()
+    decisions = latest_decisions(reviews)
+    for user, review in decisions.items():
+        if user in owners and review.get("state") == "CHANGES_REQUESTED":
+            return False, "a maintainer's latest review requests changes"
+    for user, review in decisions.items():
         if (
-            review.get("state") == "APPROVED"
-            and user in owners
+            user in owners
+            and review.get("state") == "APPROVED"
             and review.get("commit_id") == head_sha
         ):
             return True, "approved by a maintainer on the head SHA"
@@ -59,12 +77,32 @@ def evaluate(
     return False, "no maintainer approval or attestation for the current head SHA"
 
 
-def run_review(repo: str, pr: int, head_sha: str, owners_file: Path) -> int:
+def owners_from_base(repo: str, base_sha: str) -> set[str]:
+    """Read CODEOWNERS at the protected base commit, never from the proposed change."""
+    for location in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
+        run = subprocess.run(
+            ["gh", "api", f"repos/{repo}/contents/{location}?ref={base_sha}", "-q", ".content"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if run.returncode == 0 and run.stdout.strip():
+            text = base64.b64decode(run.stdout).decode("utf-8", "replace")
+            return {
+                m.lower()
+                for line in text.splitlines()
+                if not line.startswith("#")
+                for m in OWNER.findall(line)
+            }
+    return set()
+
+
+def run_review(repo: str, pr: int, head_sha: str, base_sha: str, bootstrap: set[str]) -> int:
     """Return 0 when the gate passes, 4 when it refuses, 5 when the check cannot run."""
-    owners = codeowners(owners_file)
-    if not owners:
-        return 5
     try:
+        owners = owners_from_base(repo, base_sha) or bootstrap
+        if not owners:
+            return 5
         reviews = _gh([f"repos/{repo}/pulls/{pr}/reviews"])
         comments = _gh([f"repos/{repo}/issues/{pr}/comments"])
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):

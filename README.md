@@ -8,10 +8,10 @@ registry of MCP and environment-variable prefixes.
 
 ```bash
 # New repository (pin a release tag; never "latest")
-uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc7 \
+uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc8 \
     https://github.com/s-bidowaniec/agent-repo-template.git ./my-repo
 # Required answers include standard_sha: the full commit SHA of that tag
-#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc7
+#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc8
 ```
 
 Multiselect answers (`capabilities`) need list syntax: `-d 'capabilities=[mcp, windows]'`.
@@ -37,6 +37,10 @@ uv run repo-standard check --root .
   statuses `standard / conformance`, `quality / gate` and `review / gate`.
 
 Profiles: `python`, `rust`, `mixed`, `assets`. Capabilities: `mcp`, `native`, `qgis`, `windows`.
+
+## Namespaces
+
+`standard/namespaces.toml` is a generic example. Keep the registry of your real repositories privately and pass it with `--registry FILE` or `REPO_STANDARD_REGISTRY`; without it the checker uses the prefixes a repository declares in `.repo-standard.toml`.
 
 ## Checker
 

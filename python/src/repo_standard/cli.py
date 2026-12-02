@@ -12,9 +12,9 @@ from pathlib import Path
 
 from repo_standard import __version__
 from repo_standard import data as data_mod
-from repo_standard.check import run_check
+from repo_standard.check import CheckOptions, run_check
 from repo_standard.config import ConfigError, load_config
-from repo_standard.docs import check_agents, check_links
+from repo_standard.docs import check_agents, check_links, standard_data
 from repo_standard.drift import write_lock
 from repo_standard.names import load_registry, namespaces_markdown
 from repo_standard.review import run_review
@@ -47,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--baseline", help="accepted for compatibility; the path comes from .repo-standard.toml"
     )
     check.add_argument("--merge-base", help="git ref used to detect baseline expansion")
+    check.add_argument("--registry", type=Path, help="private namespace registry (TOML)")
     check.add_argument("--expect-standard-sha")
     check.add_argument("--report-dir", type=Path)
     check.add_argument("--github-summary", action="store_true")
@@ -64,7 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--repo", required=True)
     review.add_argument("--pr", type=int, required=True)
     review.add_argument("--head-sha", required=True)
-    review.add_argument("--codeowners", type=Path, default=Path(".github/CODEOWNERS"))
+    review.add_argument(
+        "--base-sha", required=True, help="protected base commit; CODEOWNERS is read there"
+    )
+    review.add_argument(
+        "--bootstrap-maintainers",
+        default="",
+        help="comma-separated logins, used only when the base has no CODEOWNERS",
+    )
     ns = sub.add_parser("namespaces", help="print docs/NAMESPACES.md generated from the registry")
     ns.add_argument("--write", type=Path)
     task = sub.add_parser("task", help="named task used by the justfile")
@@ -76,13 +84,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _cmd_check(args: argparse.Namespace) -> int:
     start = time.monotonic()
-    report = run_check(
-        args.root,
+    options = CheckOptions(
         repo=args.repo,
         expect_sha=args.expect_standard_sha,
         merge_base=args.merge_base,
         with_drift=not args.no_drift,
+        registry=args.registry,
     )
+    report = run_check(args.root, options)
     body = report.as_dict()
     _emit(report.findings)  # type: ignore[arg-type]
     if args.report_dir:
@@ -137,11 +146,12 @@ def _cmd_lock(args: argparse.Namespace) -> int:
 
 
 def _cmd_review(args: argparse.Namespace) -> int:
-    return run_review(args.repo, args.pr, args.head_sha, args.codeowners)
+    bootstrap = {m.strip().lower() for m in args.bootstrap_maintainers.split(",") if m.strip()}
+    return run_review(args.repo, args.pr, args.head_sha, args.base_sha, bootstrap)
 
 
 def _cmd_namespaces(args: argparse.Namespace) -> int:
-    text = namespaces_markdown(load_registry())
+    text = namespaces_markdown(load_registry(standard_data() / "standard" / "namespaces.toml"))
     if args.write:
         args.write.write_text(text, encoding="utf-8")
     else:

@@ -46,18 +46,23 @@ class Report:
         return 4 if self.blocking else 0
 
 
-def run_check(
-    root: Path,
-    *,
-    repo: str | None = None,
-    expect_sha: str | None = None,
-    merge_base: str | None = None,
-    with_drift: bool = True,
-    today: date | None = None,
-) -> Report:
+@dataclass(frozen=True)
+class CheckOptions:
+    """Optional inputs of a conformance run."""
+
+    repo: str | None = None
+    expect_sha: str | None = None
+    merge_base: str | None = None
+    with_drift: bool = True
+    registry: Path | None = None
+    today: date | None = None
+
+
+def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     """Run every applicable check under ``root``."""
+    opts = options or CheckOptions()
     report = Report()
-    today = today or date.today()
+    today = opts.today or date.today()
     try:
         cfg: RepoConfig = load_config(root)
     except ConfigError as exc:
@@ -71,18 +76,18 @@ def run_check(
     found += docs.check_placeholders(root)
     found += docs.check_links(root)
     found += data_mod.check_data(root, cfg)
-    found += dependencies.check_workflow_pins(root, expect_sha or answers.get("standard_sha"))
+    found += dependencies.check_workflow_pins(root, opts.expect_sha or answers.get("standard_sha"))
     found += dependencies.check_tool_pins(root)
     found += dependencies.check_uv_sources(root)
     found += dependencies.check_copied_platform(root)
     found += names.check_names(
-        root, cfg, repo or answers.get("project_slug") or root.resolve().name
+        root, cfg, opts.repo or answers.get("project_slug") or root.resolve().name
     )
     found += hygiene.check_hygiene(root)
     found += drift.check_version_sync(root, cfg, answers)
-    if with_drift:
+    if opts.with_drift:
         found += drift.check_drift(root)
-    found += ratchet.check_expansion(root, cfg.baseline_path, merge_base)
+    found += ratchet.check_expansion(root, cfg.baseline_path, opts.merge_base)
     usable, exc_findings = exceptions.load_exceptions(root, cfg.exceptions_path, today)
     found += exc_findings
     remaining: list[Finding] = []

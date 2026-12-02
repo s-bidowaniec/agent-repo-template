@@ -152,7 +152,7 @@ def check_copied_platform(root: Path) -> list[Finding]:
                 Finding(
                     "STD-040.copied-platform",
                     parent,
-                    "copy of platform helpers; import agent-platform instead",
+                    "copy of platform helpers; import the shared runtime package instead",
                     detail=parent,
                 )
             )

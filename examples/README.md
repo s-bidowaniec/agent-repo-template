@@ -2,7 +2,7 @@
 
 Demonstration CLIs (Python and Rust) that implement the platform contract envelope, kept out of
 generated repositories on purpose: the template never renders example applications into real
-projects. They document the reference behavior until `agent-platform` ships the shared runtime.
+projects. They document the reference behavior until a shared runtime ships.
 
 - `python/example_cli`, `python/tests`: Python CLI and tests
 - `rust/example-cli`: Rust CLI
