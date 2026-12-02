@@ -1,0 +1,141 @@
+# Copier template for repo-standard/1. Use with a pinned tag:
+#   uvx --from copier==9.11.3 copier copy --vcs-ref v1.0.0rc1 <template-url> <destination>
+# Template tasks and migrations are deliberately not used (no --trust needed).
+_min_copier_version: "9.11.3"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_templates_suffix: .jinja
+_envops:
+  block_start_string: "@%"
+  block_end_string: "%@"
+  variable_start_string: "@{"
+  variable_end_string: "}@"
+  comment_start_string: "@#"
+  comment_end_string: "#@"
+  keep_trailing_newline: true
+  trim_blocks: true
+  lstrip_blocks: true
+_exclude:
+  - .git
+  - "*.pyc"
+  - __pycache__
+  # Profile applicability: no Rust files in Python-only repos, no Python seed in Rust-only repos.
+  - "@% if profile not in ['rust', 'mixed'] %@/Cargo.toml@% endif %@"
+  - "@% if profile not in ['rust', 'mixed'] %@/rust-toolchain.toml@% endif %@"
+  - "@% if profile not in ['rust', 'mixed'] %@/rustfmt.toml@% endif %@"
+  - "@% if profile not in ['rust', 'mixed'] %@/clippy.toml@% endif %@"
+  - "@% if profile not in ['rust', 'mixed'] %@/deny.toml@% endif %@"
+  - "@% if profile not in ['rust', 'mixed'] %@/crates@% endif %@"
+  - "@% if profile == 'rust' or python_layout == 'src' %@/python@% endif %@"
+  - "@% if profile == 'rust' or python_layout != 'src' %@/src@% endif %@"
+  - "@% if profile == 'rust' or python_layout != 'src' %@/tests/unit@% endif %@"
+  - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-MIT@% endif %@"
+  - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-APACHE@% endif %@"
+  - "@% if license_profile != 'LicenseRef-Proprietary' %@/LICENSE@% endif %@"
+  - "@% if profile != 'assets' %@/schemas/style-pack.v1.schema.json@% endif %@"
+# Seed and semantic files are created once and then owned by the repository.
+# Exact files (see standard/manifest.toml) are refreshed by `copier update`.
+_skip_if_exists:
+  - src/**
+  - README.md
+  - CHANGELOG.md
+  - LICENSE*
+  - llms.txt
+  - AGENTS.md
+  - pyproject.toml
+  - Cargo.toml
+  - justfile
+  - .gitignore
+  - .repo-standard.toml
+  - docs/index.md
+  - docs/adr/**
+  - docs/glossary.md
+  - docs/claims.md
+  - planning/**
+  - python/**
+  - crates/**
+  - tests/**
+  - .standard/baseline.json
+  - .standard/exceptions.toml
+  - .github/CODEOWNERS
+
+owner:
+  type: str
+  help: GitHub owner or organization
+  default: s-bidowaniec
+project_slug:
+  type: str
+  help: Repository name (lowercase ASCII, hyphens)
+  validator: >-
+    @% if not (project_slug | regex_search('^[a-z][a-z0-9-]{1,40}$')) %@
+    Use lowercase ASCII letters, digits and hyphens (2 to 41 characters).
+    @% endif %@
+description:
+  type: str
+  help: One-sentence purpose of the repository (English)
+profile:
+  type: str
+  help: Applicability profile
+  choices: [python, rust, mixed, assets]
+  default: python
+capabilities:
+  type: str
+  multiselect: true
+  help: Capabilities that add checks
+  choices: [mcp, native, qgis, windows]
+  default: []
+visibility:
+  type: str
+  choices: [private, public]
+  default: private
+license_profile:
+  type: str
+  help: Declared license (this never relicenses existing code)
+  choices:
+    - LicenseRef-Proprietary
+    - MIT OR Apache-2.0
+    - GPL-3.0-or-later
+  default: LicenseRef-Proprietary
+python_floor:
+  type: str
+  choices: ["3.11", "3.12"]
+  default: "3.12"
+python_layout:
+  type: str
+  choices: ["python/src", "src"]
+  default: python/src
+python_import:
+  type: str
+  help: Python import name
+  default: "@{ project_slug | replace('-', '_') }@"
+env_prefix:
+  type: str
+  help: Environment variable prefix (UPPER_SNAKE, see docs/NAMESPACES.md)
+  default: "@{ project_slug | replace('-', '_') | upper }@"
+  validator: >-
+    @% if not (env_prefix | regex_search('^[A-Z][A-Z0-9_]{1,30}$')) %@
+    Use UPPER_SNAKE_CASE.
+    @% endif %@
+mcp_prefix:
+  type: str
+  help: MCP tool-name prefix from the registry, empty if the repo has no MCP server
+  default: ""
+copyright_year:
+  type: str
+  when: false
+  default: "2026"
+standard_sha:
+  type: str
+  help: Full commit SHA of the pinned agent-repo-template release (40 hex chars)
+  validator: >-
+    @% if not (standard_sha | regex_search('^[0-9a-f]{40}$')) %@
+    Provide the full 40-character commit SHA of the release tag.
+    @% endif %@
+standard_version:
+  type: str
+  help: Release tag of agent-repo-template that standard_sha belongs to
+  default: "1.0.0rc1"
+  validator: >-
+    @% if not (standard_version | regex_search('^[0-9]+[.][0-9]+[.][0-9]+(rc[0-9]+)?$')) %@
+    Use X.Y.Z or X.Y.ZrcN.
+    @% endif %@

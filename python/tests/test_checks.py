@@ -1,0 +1,192 @@
+"""S02: bad fixtures fail with stable rule IDs, clean fixtures pass; no output leaks values."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+
+from helpers import git
+from repo_standard import names, review
+from repo_standard.config import RepoConfig
+from repo_standard.data import check_data
+from repo_standard.dependencies import check_uv_sources, check_workflow_pins
+from repo_standard.docs_check import check_tree
+from repo_standard.exceptions import is_waived, load_exceptions
+from repo_standard.findings import Finding
+from repo_standard.ratchet import apply_baseline, check_expansion
+
+CFG = RepoConfig(
+    "1.0.0rc1",
+    "python",
+    (),
+    "3.12",
+    "python/src",
+    "public",
+    "MIT",
+    "DEMO",
+    "",
+    120,
+    "b.json",
+    "e.toml",
+)
+
+
+def _w(root: Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_data_policy_flags_secret_data_and_paths_without_leaking(tmp_path: Path) -> None:
+    secret_marker = "/home/someone/private"  # noqa: S105
+    _w(tmp_path, ".env", "TOKEN=x")
+    _w(tmp_path, "mesh.2dm", "x")
+    _w(tmp_path, "notes.md", f"see {secret_marker}/file and a@corp.invalid")
+    _w(tmp_path, "ok.md", "bot 1+x@users.noreply.github.com")
+    found = check_data(tmp_path, CFG)
+    rules = {f.rule for f in found}
+    assert {
+        "STD-030.secret-file",
+        "STD-030.data-file",
+        "STD-030.local-path",
+        "STD-030.email",
+    } <= rules
+    assert secret_marker not in json.dumps([f.as_dict() for f in found])
+    assert all(f.level == "blocker" for f in found)
+
+
+def test_blocker_family_cannot_be_baselined_or_waived(tmp_path: Path) -> None:
+    f = Finding("STD-030.local-path", "a.md", "x", detail="path")
+    new, suppressed = apply_baseline([f], {f.fingerprint})
+    assert new == [f]
+    assert suppressed == 0
+    assert is_waived(f, []) is None
+
+
+def test_baseline_hides_old_but_not_new_findings() -> None:
+    old = Finding("STD-090.language", "a.md", "m")
+    new = Finding("STD-090.language", "b.md", "m")
+    remaining, count = apply_baseline([old, new], {old.fingerprint})
+    assert remaining == [new]
+    assert count == 1
+
+
+def test_baseline_expansion_is_detected(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    _w(tmp_path, "b.json", json.dumps({"findings": [{"fingerprint": "aa"}]}))
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "one")
+    base = git(tmp_path, "rev-parse", "HEAD").strip()
+    _w(
+        tmp_path, "b.json", json.dumps({"findings": [{"fingerprint": "bb"}]})
+    )  # swap: delete one, add another
+    assert [f.rule for f in check_expansion(tmp_path, "b.json", base)] == [
+        "STD-020.baseline-expanded"
+    ]
+
+
+def test_exceptions_expire_and_reject_blanket_paths(tmp_path: Path) -> None:
+    body = (
+        'exceptions = [{id="E1", rules=["STD-090"], paths=["old/*"], rationale="r", adr="a", issue="i", owner="o",'
+        ' approval="p", start="2026-01-01", expiry="2026-02-01", compensating_check="c", removal_criteria="r"},\n'
+        '{id="E2", rules=["STD-090"], paths=["**"], rationale="r", adr="a", issue="i", owner="o", approval="p",'
+        ' start="2026-12-01", expiry="2027-01-01", compensating_check="c", removal_criteria="r"},\n'
+        '{id="E3", rules=["STD-090"], paths=["x/*"], rationale="r", adr="a", issue="i", owner="o", approval="p",'
+        ' start="2026-12-01", expiry="2027-01-15", compensating_check="c", removal_criteria="r"}]\n'
+    )
+    _w(tmp_path, "e.toml", body)
+    usable, problems = load_exceptions(tmp_path, "e.toml", date(2026, 12, 2))
+    assert {p.rule for p in problems} == {"STD-080.expired", "STD-080.too-broad"}
+    assert [e.id for e in usable] == ["E3"]
+    assert is_waived(Finding("STD-090.language", "x/a.md", "m"), usable) == "E3"
+
+
+def test_workflow_pins_and_standard_pin(tmp_path: Path) -> None:
+    sha = "a" * 40
+    _w(
+        tmp_path,
+        ".github/workflows/ci.yml",
+        f"jobs:\n  a:\n    uses: actions/checkout@v4\n  b:\n    uses: o/agent-repo-template/.github/workflows/x.yml@{'b' * 40}\n  c:\n    uses: ./local.yml\n",
+    )
+    rules = [f.rule for f in check_workflow_pins(tmp_path, sha)]
+    assert rules == ["STD-001.floating-ref", "STD-001.standard-pin"]
+
+
+def test_uv_sources_reject_paths_and_branches(tmp_path: Path) -> None:
+    _w(
+        tmp_path,
+        "pyproject.toml",
+        '[tool.uv.sources]\na = {path = "../a", editable = true}\nb = {git = "https://example.org/b.git"}\nc = {git = "https://example.org/c.git", rev = "abc"}\n',
+    )
+    assert [f.rule for f in check_uv_sources(tmp_path)] == [
+        "STD-040.path-source",
+        "STD-040.branch-pin",
+    ]
+
+
+def test_docs_checker_requires_tracked_targets_and_anchors(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    _w(
+        tmp_path,
+        "a.md",
+        "# A\n[ok](b.md#top) [bad](c.md) [anchor](b.md#nope) [local](untracked.md)\n",
+    )
+    _w(tmp_path, "b.md", "# Top\n")
+    _w(tmp_path, "untracked.md", "# U\n")
+    git(tmp_path, "add", "a.md", "b.md")
+    problems = check_tree(tmp_path)
+    assert len(problems) == 3
+    assert any("untracked" in p for p in problems)
+
+
+def test_registry_has_no_prefix_collisions_and_docs_are_generated() -> None:
+    registry = names.load_registry()
+    assert names.check_registry_consistency(registry) == []
+    generated = names.namespaces_markdown(registry)
+    committed = (Path(__file__).resolve().parents[2] / "template/docs/NAMESPACES.md").read_text()
+    assert generated == committed
+
+
+def test_name_scan_flags_wrong_prefixes(tmp_path: Path) -> None:
+    _w(
+        tmp_path,
+        "python/src/x/server.py",
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["MCP_CAD_OK"]\n@mcp.tool(name="mesh_summary")\ndef f(): ...\n',
+    )
+    cfg = RepoConfig(
+        "1",
+        "python",
+        (),
+        "3.12",
+        "python/src",
+        "public",
+        "GPL",
+        "MCP_CAD_",
+        "cadmesh_",
+        120,
+        "b",
+        "e",
+    )
+    found = names.check_names(tmp_path, cfg, "spatial-cad-mcp")
+    rules = {(f.rule, f.detail) for f in found}
+    assert ("STD-050.env-name", "OTHER_THING") in rules
+    assert not any(d == "MCP_CAD_OK" for _, d in rules)
+    assert not any(d == "mesh_summary" for _, d in rules)  # deprecated alias is allowed
+
+
+def test_review_gate_binds_to_the_head_sha() -> None:
+    head = "c" * 40
+    owners = {"maint"}
+    approved = [{"state": "APPROVED", "user": {"login": "Maint"}, "commit_id": head}]
+    assert review.evaluate(approved, [], owners, head)[0]
+    assert not review.evaluate(approved, [], owners, "d" * 40)[0]
+    author_checkbox = [{"user": {"login": "author"}, "body": f"review-attested: {head}"}]
+    assert not review.evaluate([], author_checkbox, owners, head)[0]
+    attested = [{"user": {"login": "maint"}, "body": f"review-attested: {head}"}]
+    assert review.evaluate([], attested, owners, head)[0]
+
+
+def test_local_template_source_in_answers_is_flagged(tmp_path: Path) -> None:
+    _w(tmp_path, ".copier-answers.yml", "_src_path: /run/media/x/agent-repo-template\n")
+    assert "STD-030.local-path" in {f.rule for f in check_data(tmp_path, CFG)}

@@ -1,0 +1,91 @@
+"""Load ``.repo-standard.toml`` and the answers file."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+PROFILES = ("python", "rust", "mixed", "assets")
+CAPABILITIES = ("mcp", "native", "qgis", "windows")
+
+
+class ConfigError(ValueError):
+    """Raised when the repository configuration is missing or malformed."""
+
+
+@dataclass(frozen=True)
+class RepoConfig:
+    """Parsed repository standard configuration."""
+
+    standard_version: str
+    profile: str
+    capabilities: tuple[str, ...]
+    python_floor: str
+    python_layout: str
+    visibility: str
+    license_profile: str
+    env_prefix: str
+    mcp_prefix: str
+    agents_max_lines: int
+    baseline_path: str
+    exceptions_path: str
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def has_rust(self) -> bool:
+        """Return True when the profile declares Rust."""
+        return self.profile in ("rust", "mixed")
+
+
+def load_config(root: Path) -> RepoConfig:
+    """Read and validate ``.repo-standard.toml`` under ``root``."""
+    path = root / ".repo-standard.toml"
+    if not path.is_file():
+        msg = ".repo-standard.toml is missing"
+        raise ConfigError(msg)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        msg = f".repo-standard.toml is not valid TOML: {exc}"
+        raise ConfigError(msg) from exc
+    if data.get("schema_version") != "repo-standard-config/1":
+        msg = "unsupported schema_version in .repo-standard.toml"
+        raise ConfigError(msg)
+    profile = str(data.get("profile", ""))
+    if profile not in PROFILES:
+        msg = f"profile must be one of {PROFILES}"
+        raise ConfigError(msg)
+    caps = tuple(str(c) for c in data.get("capabilities", []))
+    unknown = [c for c in caps if c not in CAPABILITIES]
+    if unknown:
+        msg = f"unknown capabilities: {unknown}"
+        raise ConfigError(msg)
+    checks = data.get("checks", {})
+    return RepoConfig(
+        standard_version=str(data.get("standard_version", "")),
+        profile=profile,
+        capabilities=caps,
+        python_floor=str(data.get("python_floor", "3.12")),
+        python_layout=str(data.get("python_layout", "python/src")),
+        visibility=str(data.get("visibility", "private")),
+        license_profile=str(data.get("license_profile", "")),
+        env_prefix=str(data.get("env_prefix", "")),
+        mcp_prefix=str(data.get("mcp_prefix", "")),
+        agents_max_lines=int(data.get("agents_max_lines", 120)),
+        baseline_path=str(checks.get("legacy_baseline", ".standard/baseline.json")),
+        exceptions_path=str(checks.get("exceptions", ".standard/exceptions.toml")),
+        raw=data,
+    )
+
+
+def load_answers(root: Path) -> dict[str, Any]:
+    """Read ``.copier-answers.yml`` (empty mapping when absent)."""
+    path = root / ".copier-answers.yml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}

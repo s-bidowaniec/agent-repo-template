@@ -1,0 +1,98 @@
+"""Run all conformance checks and assemble the report."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from repo_standard import data as data_mod
+from repo_standard import dependencies, docs, drift, exceptions, hygiene, names, ratchet
+from repo_standard.config import ConfigError, RepoConfig, load_answers, load_config
+from repo_standard.findings import SEVERITY_ORDER, Finding
+
+
+@dataclass
+class Report:
+    """Result of a conformance run."""
+
+    findings: list[Finding] = field(default_factory=list)
+    baselined: int = 0
+    waived: dict[str, int] = field(default_factory=dict)
+    incomplete: str = ""
+
+    @property
+    def blocking(self) -> list[Finding]:
+        """Findings of severity error or blocker."""
+        return [f for f in self.findings if SEVERITY_ORDER[f.level] >= SEVERITY_ORDER["error"]]
+
+    def as_dict(self) -> dict[str, object]:
+        """Return the JSON report body (no matched private values)."""
+        counts: dict[str, int] = {}
+        for f in self.findings:
+            counts[f.level] = counts.get(f.level, 0) + 1
+        return {
+            "findings": [f.as_dict() for f in self.findings],
+            "counts": counts,
+            "baselined": self.baselined,
+            "waived_by_exception": self.waived,
+            "incomplete": self.incomplete,
+        }
+
+    def exit_code(self) -> int:
+        """0 clean, 4 policy refusal, 5 checker could not complete."""
+        if self.incomplete:
+            return 5
+        return 4 if self.blocking else 0
+
+
+def run_check(
+    root: Path,
+    *,
+    repo: str | None = None,
+    expect_sha: str | None = None,
+    merge_base: str | None = None,
+    with_drift: bool = True,
+    today: date | None = None,
+) -> Report:
+    """Run every applicable check under ``root``."""
+    report = Report()
+    today = today or date.today()
+    try:
+        cfg: RepoConfig = load_config(root)
+    except ConfigError as exc:
+        report.findings.append(Finding("STD-001.config", ".repo-standard.toml", str(exc)))
+        report.findings.extend(data_mod.check_data(root, None))
+        return report
+    answers = load_answers(root)
+    found: list[Finding] = []
+    found += docs.check_required_files(root, cfg)
+    found += docs.check_agents(root, cfg)
+    found += docs.check_placeholders(root)
+    found += docs.check_links(root)
+    found += data_mod.check_data(root, cfg)
+    found += dependencies.check_workflow_pins(root, expect_sha or answers.get("standard_sha"))
+    found += dependencies.check_tool_pins(root)
+    found += dependencies.check_uv_sources(root)
+    found += dependencies.check_copied_platform(root)
+    found += names.check_names(
+        root, cfg, repo or answers.get("project_slug") or root.resolve().name
+    )
+    found += hygiene.check_hygiene(root)
+    if with_drift:
+        found += drift.check_drift(root)
+    found += ratchet.check_expansion(root, cfg.baseline_path, merge_base)
+    usable, exc_findings = exceptions.load_exceptions(root, cfg.exceptions_path, today)
+    found += exc_findings
+    remaining: list[Finding] = []
+    for finding in found:
+        waiver = exceptions.is_waived(finding, usable)
+        if waiver:
+            report.waived[waiver] = report.waived.get(waiver, 0) + 1
+        else:
+            remaining.append(finding)
+    new, report.baselined = ratchet.apply_baseline(
+        remaining, ratchet.load_baseline(root, cfg.baseline_path)
+    )
+    report.findings = sorted(new, key=lambda f: (-SEVERITY_ORDER[f.level], f.rule, f.path))
+    return report

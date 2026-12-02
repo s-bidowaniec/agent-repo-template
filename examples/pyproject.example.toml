@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "example-cli"
+version = "0.1.0"
+description = "Example tool following the platform CLI contract"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+example-cli-py = "example_cli.cli:main"
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23,<5",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pyyaml>=6",
+    "types-pyyaml>=6",
+    "ruff>=0.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/src/example_cli"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["python/src", "python/tests", "tests", "tools", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "SIM", "PTH", "RUF", "C4", "PL", "D", "T20", "S", "BLE", "TRY", "ERA", "C90",
+]
+ignore = [
+    "D203", "D213", "D105", "D107",
+    "TRY003",   # messages are passed to ToolError on purpose
+    "PLR2004",  # magic values are fine in tests and small tables
+    "S603", "S607",  # subprocess with fixed argv is the documented pattern
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-statements = 40
+
+[tool.ruff.lint.per-file-ignores]
+"python/tests/**" = ["D", "S101", "PLR0913"]
+"tests/**" = ["D", "S101", "PLR0913"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+mypy_path = "python/src"
+files = ["python/src", "python/tests", "tests", "tools", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["python/src", "python/tests", "tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "--doctest-modules"]
+xfail_strict = true

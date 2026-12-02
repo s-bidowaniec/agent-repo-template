@@ -1,0 +1,24 @@
+# Managed-file manifest of repo-standard/1. Paths are repo-relative globs of the RENDERED tree.
+# exact:    compared byte-for-byte with a fresh render of the pinned template; no local edits.
+# semantic: owned by the repository; checked for required settings (see rules.toml).
+# seed:     created once, then owned by the repository.
+schema_version = "repo-standard-manifest/1"
+
+exact = [
+  ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml",
+  ".github/pull_request_template.md", ".github/labels.yml", ".github/ISSUE_TEMPLATE/*",
+  ".standard/ruff.toml", ".standard/toolchain.toml", "CLAUDE.md", "CONTRIBUTING.md",
+  "SECURITY.md", "CODE_OF_CONDUCT.md", "docs/coding-style.md", "docs/PLATFORM_CONTRACT.md",
+  "docs/NAMESPACES.md", "docs/tdd.md", "docs/definition-of-ready.md", "docs/github-governance.md",
+  "docs/onboarding.md", "schemas/cli-envelope.v1.schema.json", "schemas/error-codes.v1.json",
+  "schemas/log-record.v1.schema.json", "tools/check_docs.py", "tools/check_no_data.py",
+  "scripts/setup_labels.py", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml",
+]
+semantic = [
+  "pyproject.toml", "Cargo.toml", "justfile", ".gitignore", ".repo-standard.toml", "AGENTS.md",
+]
+seed = [
+  "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/glossary.md", "docs/claims.md",
+  "docs/adr/*", "planning/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
+  ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml",
+]

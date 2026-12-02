@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standard:
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-conformance.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      standard-sha: @{ standard_sha }@
+    permissions:
+      contents: read
+
+  review:
+    if: github.event_name == 'pull_request'
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-review.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      standard-sha: @{ standard_sha }@
+    permissions:
+      contents: read
+      pull-requests: read
+@% if profile != 'rust' %@
+
+  python:
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-python.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      python-floor: "@{ python_floor }@"
+      windows: @{ 'true' if 'windows' in capabilities else 'false' }@
+@% endif %@
+@% if profile in ['rust', 'mixed'] %@
+
+  rust:
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-rust.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      windows: @{ 'true' if 'windows' in capabilities else 'false' }@
+@% endif %@
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          v=8.21.2
+          curl -sSfL -o gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          echo "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+      - run: ./gitleaks git . --redact --no-banner --exit-code 1
+
+  quality:
+    name: quality / gate
+    if: always()
+    needs: [standard, gitleaks@% if profile != 'rust' %@, python@% endif %@@% if profile in ['rust', 'mixed'] %@, rust@% endif %@]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad={k:v["result"] for k,v in r.items() if v["result"]!="success"}; print(bad); sys.exit(1 if bad else 0)'

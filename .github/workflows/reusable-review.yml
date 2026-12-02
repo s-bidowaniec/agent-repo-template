@@ -1,0 +1,45 @@
+name: reusable-review
+
+on:
+  workflow_call:
+    inputs:
+      standard-sha:
+        description: Full commit SHA of the agent-repo-template release that the caller pins.
+        required: true
+        type: string
+      standard-repo:
+        description: owner/name of the template repository.
+        required: false
+        type: string
+        default: s-bidowaniec/agent-repo-template
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          python-version: "3.12"
+      - name: Verify review attestation for the head SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STANDARD_REPO: ${{ inputs.standard-repo }}
+          STANDARD_SHA: ${{ inputs.standard-sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          uvx --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
+            repo-standard review --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" --codeowners .github/CODEOWNERS

@@ -1,0 +1,180 @@
+"""Command line entry point: ``repo-standard``. Machine output is one JSON envelope on stdout."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+
+from repo_standard import __version__
+from repo_standard import data as data_mod
+from repo_standard.check import run_check
+from repo_standard.config import ConfigError, load_config
+from repo_standard.docs import check_agents, check_links
+from repo_standard.drift import write_lock
+from repo_standard.names import load_registry, namespaces_markdown
+from repo_standard.review import run_review
+from repo_standard.tasks import dispatch
+
+
+def _envelope(
+    ok: bool, data: dict[str, object] | None, code: str, message: str, start: float
+) -> str:
+    error = None if ok else {"code": code, "message": message, "retryable": False, "hint": ""}
+    meta = {"duration_ms": round((time.monotonic() - start) * 1000, 3), "truncated": False}
+    return json.dumps({"ok": ok, "data": data, "error": error, "meta": meta}, sort_keys=True)
+
+
+def _emit(findings: list[object]) -> None:
+    for f in findings:
+        sys.stderr.write(f"{f.level.upper():8} {f.rule} {f.path}: {f.message}\n")  # type: ignore[attr-defined]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser."""
+    parser = argparse.ArgumentParser(prog="repo-standard", description=__doc__)
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    check = sub.add_parser("check", help="read-only conformance check")
+    check.add_argument("--root", type=Path, default=Path())
+    check.add_argument("--repo", help="repository name for the namespace registry")
+    check.add_argument("--format", choices=("json", "text"), default="json")
+    check.add_argument(
+        "--baseline", help="accepted for compatibility; the path comes from .repo-standard.toml"
+    )
+    check.add_argument("--merge-base", help="git ref used to detect baseline expansion")
+    check.add_argument("--expect-standard-sha")
+    check.add_argument("--report-dir", type=Path)
+    check.add_argument("--github-summary", action="store_true")
+    check.add_argument(
+        "--no-drift", action="store_true", help="skip the template render (tests only)"
+    )
+    docs = sub.add_parser("docs", help="docs links, AGENTS.md sections and size")
+    docs.add_argument("--root", type=Path, default=Path())
+    data = sub.add_parser("data", help="data, secrets and local-path policy")
+    data.add_argument("--root", type=Path, default=Path())
+    data.add_argument("--staged", action="store_true")
+    lock = sub.add_parser("lock", help="write .standard/lock.json")
+    lock.add_argument("--root", type=Path, default=Path())
+    review = sub.add_parser("review", help="review gate for a pull request")
+    review.add_argument("--repo", required=True)
+    review.add_argument("--pr", type=int, required=True)
+    review.add_argument("--head-sha", required=True)
+    review.add_argument("--codeowners", type=Path, default=Path(".github/CODEOWNERS"))
+    ns = sub.add_parser("namespaces", help="print docs/NAMESPACES.md generated from the registry")
+    ns.add_argument("--write", type=Path)
+    task = sub.add_parser("task", help="named task used by the justfile")
+    task.add_argument("name")
+    task.add_argument("--root", type=Path, default=Path())
+    task.add_argument("extra", nargs="*")
+    return parser
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    start = time.monotonic()
+    report = run_check(
+        args.root,
+        repo=args.repo,
+        expect_sha=args.expect_standard_sha,
+        merge_base=args.merge_base,
+        with_drift=not args.no_drift,
+    )
+    body = report.as_dict()
+    _emit(report.findings)  # type: ignore[arg-type]
+    if args.report_dir:
+        args.report_dir.mkdir(parents=True, exist_ok=True)
+        (args.report_dir / "conformance.json").write_text(
+            json.dumps(body, indent=2) + "\n", encoding="utf-8"
+        )
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if args.github_summary and summary:
+        with open(summary, "a", encoding="utf-8") as handle:  # noqa: PTH123
+            handle.write(f"### Conformance\n\n{body['counts']} baselined={report.baselined}\n")
+    code = report.exit_code()
+    if args.format == "json":
+        ok = code == 0
+        sys.stdout.write(
+            _envelope(
+                ok,
+                body,
+                "E_POLICY" if code == EXIT_POLICY else "E_EXECUTION",
+                "conformance findings" if not ok else "",
+                start,
+            )
+            + "\n"
+        )
+    return code
+
+
+EXIT_POLICY = 4
+EXIT_INCOMPLETE = 5
+
+
+def _cmd_docs(args: argparse.Namespace) -> int:
+    cfg = load_config(args.root)
+    found = check_agents(args.root, cfg) + check_links(args.root)
+    _emit(found)  # type: ignore[arg-type]
+    return EXIT_POLICY if found else 0
+
+
+def _cmd_data(args: argparse.Namespace) -> int:
+    try:
+        cfg_opt = load_config(args.root)
+    except ConfigError:
+        cfg_opt = None
+    found = data_mod.check_data(args.root, cfg_opt, staged=args.staged)
+    _emit(found)  # type: ignore[arg-type]
+    return EXIT_POLICY if found else 0
+
+
+def _cmd_lock(args: argparse.Namespace) -> int:
+    sys.stdout.write(f"{write_lock(args.root)}\n")
+    return 0
+
+
+def _cmd_review(args: argparse.Namespace) -> int:
+    return run_review(args.repo, args.pr, args.head_sha, args.codeowners)
+
+
+def _cmd_namespaces(args: argparse.Namespace) -> int:
+    text = namespaces_markdown(load_registry())
+    if args.write:
+        args.write.write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def _cmd_task(args: argparse.Namespace) -> int:
+    return dispatch(args.name, args.root, args.extra)
+
+
+COMMANDS = {
+    "check": _cmd_check,
+    "docs": _cmd_docs,
+    "data": _cmd_data,
+    "lock": _cmd_lock,
+    "review": _cmd_review,
+    "namespaces": _cmd_namespaces,
+    "task": _cmd_task,
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI and return the exit code (0 clean, 4 policy refusal, 5 incomplete, 2 usage)."""
+    args = build_parser().parse_args(argv)
+    start = time.monotonic()
+    try:
+        return COMMANDS[args.command](args)
+    except ConfigError as exc:
+        sys.stdout.write(_envelope(False, None, "E_CONFIG", str(exc), start) + "\n")
+        return EXIT_INCOMPLETE
+
+
+def console() -> None:
+    """Console-script wrapper."""
+    sys.exit(main())

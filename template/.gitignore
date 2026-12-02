@@ -1,0 +1,32 @@
+# Build and tool caches
+/target/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Local configuration and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+secrets*
+
+# Real data and run outputs live outside git (docs/PLATFORM_CONTRACT.md "Real data")
+/data/
+/out/
+/runs/
+*.log
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,16 @@
+schema_version = "repo-standard-config/1"
+standard_version = "@{ standard_version }@"
+profile = "@{ profile }@"
+capabilities = [@{ capabilities | map('tojson') | join(', ') }@]
+python_floor = "@{ python_floor }@"
+python_layout = "@{ python_layout }@"
+contract = "platform-contract/1"
+visibility = "@{ visibility }@"
+license_profile = "@{ license_profile }@"
+env_prefix = "@{ env_prefix }@"
+mcp_prefix = "@{ mcp_prefix }@"
+agents_max_lines = 120
+
+[checks]
+legacy_baseline = ".standard/baseline.json"
+exceptions = ".standard/exceptions.toml"

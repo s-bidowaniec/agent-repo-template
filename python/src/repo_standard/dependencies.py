@@ -1,0 +1,176 @@
+"""STD-001 and STD-040: pins, floating references, copied platform helpers, import hacks."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+
+from repo_standard.docs import standard_data
+from repo_standard.findings import Finding
+from repo_standard.repo_files import list_files, read_text
+
+USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.M)
+SHA40 = re.compile(r"^[0-9a-f]{40}$")
+IMPORT_HACK = re.compile(r"(PYTHONPATH|cd python/src|sys\.path\.(insert|append))")
+PLATFORM_COPY_FILES = {"envelope.py", "errors.py"}
+
+
+def check_workflow_pins(root: Path, expect_sha: str | None) -> list[Finding]:
+    """Every ``uses:`` must be a full commit SHA (local ``./`` references are allowed)."""
+    findings: list[Finding] = []
+    for rel in list_files(root):
+        if not rel.startswith(".github/workflows/") or not rel.endswith((".yml", ".yaml")):
+            continue
+        for ref in USES.findall(read_text(root, rel)):
+            if ref.startswith("./") or ref.startswith("docker://"):
+                continue
+            _, _, version = ref.partition("@")
+            if not SHA40.match(version):
+                findings.append(
+                    Finding(
+                        "STD-001.floating-ref",
+                        rel,
+                        f"action {ref.split('@')[0]} is not pinned to a full commit SHA",
+                        detail=ref,
+                    )
+                )
+            elif expect_sha and "agent-repo-template" in ref and version != expect_sha:
+                findings.append(
+                    Finding(
+                        "STD-001.standard-pin",
+                        rel,
+                        "reusable workflow pin differs from the expected standard SHA",
+                        detail=ref,
+                    )
+                )
+    return findings
+
+
+def check_tool_pins(root: Path) -> list[Finding]:
+    """Compare pins in pyproject with ``standard/toolchain.toml``."""
+    pyproject = root / "pyproject.toml"
+    if not pyproject.is_file():
+        return []
+    toolchain = tomllib.loads(
+        (standard_data() / "standard" / "toolchain.toml").read_text(encoding="utf-8")
+    )
+    pins = toolchain["python"]
+    text = pyproject.read_text(encoding="utf-8")
+    findings: list[Finding] = []
+    for tool in ("ruff", "mypy", "pytest", "pre-commit"):
+        match = re.search(rf'"{re.escape(tool)}==([^"]+)"', text)
+        if match is None:
+            findings.append(
+                Finding(
+                    "STD-020.tool-pin",
+                    "pyproject.toml",
+                    f"{tool} is not pinned exactly",
+                    detail=tool,
+                )
+            )
+        elif match.group(1) != pins[tool]:
+            findings.append(
+                Finding(
+                    "STD-020.tool-pin",
+                    "pyproject.toml",
+                    f"{tool}=={match.group(1)} differs from the standard pin {pins[tool]}",
+                    detail=tool,
+                )
+            )
+    data = tomllib.loads(text)
+    tool_cfg = data.get("tool", {})
+    if tool_cfg.get("ruff", {}).get("extend") != ".standard/ruff.toml":
+        findings.append(
+            Finding(
+                "STD-020.ruff-extend",
+                "pyproject.toml",
+                "[tool.ruff] must extend .standard/ruff.toml",
+            )
+        )
+    if tool_cfg.get("mypy", {}).get("strict") is not True:
+        findings.append(
+            Finding("STD-020.mypy-strict", "pyproject.toml", "mypy strict mode is required")
+        )
+    if not (root / "uv.lock").is_file():
+        findings.append(Finding("STD-020.lock-missing", "uv.lock", "uv.lock must be committed"))
+    if (root / "Cargo.toml").is_file() and not (root / "Cargo.lock").is_file():
+        findings.append(
+            Finding("STD-020.lock-missing", "Cargo.lock", "Cargo.lock must be committed")
+        )
+    return findings
+
+
+def check_uv_sources(root: Path) -> list[Finding]:
+    """No branch pins, path sources or editables for cross-repository dependencies."""
+    pyproject = root / "pyproject.toml"
+    if not pyproject.is_file():
+        return []
+    sources = (
+        tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        .get("tool", {})
+        .get("uv", {})
+        .get("sources", {})
+    )
+    findings: list[Finding] = []
+    for name, spec in sources.items():
+        if not isinstance(spec, dict):
+            continue
+        if "path" in spec or spec.get("editable"):
+            findings.append(
+                Finding(
+                    "STD-040.path-source",
+                    "pyproject.toml",
+                    f"uv source {name} uses a path or editable install",
+                    detail=name,
+                )
+            )
+        if "git" in spec and not ("tag" in spec or "rev" in spec):
+            findings.append(
+                Finding(
+                    "STD-040.branch-pin",
+                    "pyproject.toml",
+                    f"uv source {name} is not pinned to a tag or revision",
+                    detail=name,
+                )
+            )
+    return findings
+
+
+def check_copied_platform(root: Path) -> list[Finding]:
+    """Flag directories that look like a copied platform helper, and import hacks."""
+    findings: list[Finding] = []
+    files = list_files(root)
+    by_dir: dict[str, set[str]] = {}
+    for rel in files:
+        parent, _, name = rel.rpartition("/")
+        by_dir.setdefault(parent, set()).add(name)
+    for parent, names in by_dir.items():
+        base = parent.rsplit("/", 1)[-1]
+        if names >= PLATFORM_COPY_FILES and ("platform" in base) and "agent_platform" not in base:
+            findings.append(
+                Finding(
+                    "STD-040.copied-platform",
+                    parent,
+                    "copy of platform helpers; import agent-platform instead",
+                    detail=parent,
+                )
+            )
+    for rel in files:
+        if rel.endswith(
+            (".md", ".py", ".toml", ".yml", ".yaml", "justfile")
+        ) and not rel.startswith(
+            ("docs/adr/", "docs/coding-style", "docs/PLATFORM", "docs/NAMESPACES")
+        ):
+            if rel.endswith("dependencies.py") or "/tests/" in rel or rel.startswith("tests/"):
+                continue
+            if IMPORT_HACK.search(read_text(root, rel)):
+                findings.append(
+                    Finding(
+                        "STD-040.import-hack",
+                        rel,
+                        "PYTHONPATH, sys.path or 'cd python/src' hack",
+                        detail=rel,
+                    )
+                )
+    return findings

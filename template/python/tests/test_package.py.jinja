@@ -1,0 +1,8 @@
+"""Smoke test: the package imports and reports a version."""
+
+import @{ python_import }@
+
+
+def test_version_is_set() -> None:
+    """The package exposes a version string."""
+    assert @{ python_import }@.__version__

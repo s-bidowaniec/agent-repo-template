@@ -1,0 +1,52 @@
+name: reusable-conformance
+
+on:
+  workflow_call:
+    inputs:
+      standard-sha:
+        description: Full commit SHA of the agent-repo-template release that the caller pins.
+        required: true
+        type: string
+      standard-repo:
+        description: owner/name of the template repository.
+        required: false
+        type: string
+        default: s-bidowaniec/agent-repo-template
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          python-version: "3.12"
+      - name: Check that the pinned SHA is a full commit SHA
+        env:
+          SHA: ${{ inputs.standard-sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "standard-sha must be a 40-character commit SHA" >&2; exit 4; }
+      # The checker comes from the pinned release, never from the PR under test.
+      - name: Run conformance
+        env:
+          STANDARD_REPO: ${{ inputs.standard-repo }}
+          STANDARD_SHA: ${{ inputs.standard-sha }}
+        run: |
+          uvx --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
+            repo-standard check --root . --format json --baseline .standard/baseline.json \
+            --expect-standard-sha "$STANDARD_SHA" --report-dir "$RUNNER_TEMP/conformance" --github-summary
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: conformance-report
+          path: ${{ runner.temp }}/conformance
+          retention-days: 14
+          if-no-files-found: ignore

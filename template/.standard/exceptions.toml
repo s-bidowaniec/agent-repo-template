@@ -1,0 +1,4 @@
+schema_version = "repo-standard-exceptions/1"
+# Each entry needs: id, rules, paths, rationale, adr, issue, owner, approval, start, expiry,
+# compensating_check, removal_criteria. Ordinary exceptions last at most 90 days.
+exceptions = []

@@ -1,0 +1,60 @@
+"""Legacy baseline ratchet: block new findings, never count-based; no silent expansion."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from repo_standard.findings import UNWAIVABLE, Finding
+
+
+def load_baseline(root: Path, rel: str) -> set[str]:
+    """Return fingerprints recorded in the baseline file (empty when absent)."""
+    path = root / rel
+    if not path.is_file():
+        return set()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {str(f["fingerprint"]) for f in data.get("findings", [])}
+
+
+def apply_baseline(findings: list[Finding], baseline: set[str]) -> tuple[list[Finding], int]:
+    """Split findings into new ones and a count of baselined ones (never for unwaivable families)."""
+    new: list[Finding] = []
+    suppressed = 0
+    for finding in findings:
+        if finding.fingerprint in baseline and finding.family not in UNWAIVABLE:
+            suppressed += 1
+        else:
+            new.append(finding)
+    return new, suppressed
+
+
+def baseline_at(root: Path, rel: str, ref: str) -> set[str] | None:
+    """Return the baseline fingerprints at git ``ref`` or None when the file did not exist."""
+    run = subprocess.run(
+        ["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True, check=False
+    )
+    if run.returncode != 0:
+        return None
+    return {str(f["fingerprint"]) for f in json.loads(run.stdout).get("findings", [])}
+
+
+def check_expansion(root: Path, rel: str, merge_base: str | None) -> list[Finding]:
+    """Report baseline entries that were not present at the merge base."""
+    if not merge_base:
+        return []
+    before = baseline_at(root, rel, merge_base)
+    if before is None:
+        return []
+    added = load_baseline(root, rel) - before
+    if added:
+        return [
+            Finding(
+                "STD-020.baseline-expanded",
+                rel,
+                f"{len(added)} baseline entries added since the merge base; needs a migration ADR and independent review",
+                detail=",".join(sorted(added)),
+            )
+        ]
+    return []

@@ -1,0 +1,90 @@
+# Registry of MCP tool-name prefixes and environment-variable prefixes (repo-standard/1).
+# Source of truth until agent-platform ships registry/mcp-namespaces.toml (ticket S04), then it moves there.
+# `status`: active (verified in code), planned (not yet in code), reserved, legacy (frozen, exception).
+schema_version = "repo-standard-namespaces/1"
+
+# Generic variables that any tool may read; they are not subject to the repo prefix rule.
+generic_env = ["HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "TERM", "CI",
+               "NO_COLOR", "FORCE_COLOR", "PWD", "SHELL", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
+               "XDG_DATA_HOME", "XDG_CACHE_HOME", "LOCALAPPDATA", "APPDATA", "USERPROFILE",
+               "SYSTEMROOT", "WINDIR", "VIRTUAL_ENV", "PYTHONPATH", "RUST_LOG", "RUST_BACKTRACE",
+               "CARGO_TARGET_DIR", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RUNNER_OS", "RUNNER_TEMP"]
+
+[[repos]]
+repo = "octomesh-cli"
+mcp_prefix = "octo_"
+mcp_deprecated_aliases = ["mesh_"]
+env_prefix = "OCTOMESH_"
+status = "active"
+note = "Code today exposes mesh_* tools; octo_ is the target namespace (ticket S12)."
+
+[[repos]]
+repo = "spatial-cad-mcp"
+mcp_prefix = "cadmesh_"
+mcp_deprecated_aliases = ["mesh_"]
+mcp_extra_prefixes = ["dxf_", "gis_", "hdm_", "ifc_"]
+env_prefix = "MCP_CAD_"
+status = "active"
+note = "dxf_/gis_/hdm_/ifc_ are format groups owned by this repo and verified in code; mesh_ moves to cadmesh_."
+
+[[repos]]
+repo = "meshforge"
+mcp_prefix = "meshforge_"
+env_prefix = "MESHFORGE_"
+status = "planned"
+note = "No MCP server yet. MESHFORGE_* variables exist in code (test injection only)."
+
+[[repos]]
+repo = "qgis-maps"
+mcp_prefix = "maps_"
+mcp_deprecated_aliases = ["karten_"]
+env_prefix = "QGIS_MAPS_"
+status = "planned"
+note = "No MCP tools in code yet. QGIS_MAPS_* exists; TOOLKIT_*, Q04_PROOFS are unprefixed and must migrate."
+
+[[repos]]
+repo = "hydro-profiles"
+mcp_prefix = "profiles_"
+env_prefix = "PROFILES_"
+status = "planned"
+note = "PROFILES_UPDATE_REFERENCE exists in code. Owner may prefer HYDRO_PROFILES_ for consistency; decide before the first release."
+
+[[repos]]
+repo = "hydro-core"
+mcp_prefix = "hydroc_"
+env_prefix = "HYDRO_CORE_"
+status = "planned"
+
+[[repos]]
+repo = "hydro-reports"
+mcp_prefix = "reports_"
+env_prefix = "HYDRO_REPORTS_"
+status = "reserved"
+note = "Env prefix is a proposal (not given by the owner); verify when the repo gets code."
+
+[[repos]]
+repo = "agent-platform"
+mcp_prefix = "platform_"
+env_prefix = "AGENT_PLATFORM_"
+status = "planned"
+
+[[repos]]
+repo = "house-patterns"
+mcp_prefix = ""
+env_prefix = "HOUSE_PATTERNS_"
+status = "reserved"
+note = "Assets repository without MCP tools."
+
+[[repos]]
+repo = "ai-bridges"
+mcp_prefix = ""
+env_prefix = "AI_BRIDGES_"
+status = "legacy"
+note = "Uses unprefixed MATRIX_*, VIBE_*, STATE_DIR, UPLOADS_DIR, TMUX_*; needs an exception until migrated. Adapters call octo_* tools."
+
+[[repos]]
+repo = "DroidOps"
+mcp_prefix = ""
+env_prefix = "DROIDOPS_"
+status = "legacy"
+note = "Frozen. Per-module prefixes (HYDROAS_, MESHEDITOR_, LIDAR_LAS_, GEOM_RS_, ...) and mesh_* tools stay under legacy exceptions."

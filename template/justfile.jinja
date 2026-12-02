@@ -1,0 +1,121 @@
+# Fixed task names of repo-standard/1. `just.local` may add product tasks but not redefine these.
+# Inapplicable tasks print "skip: capability absent" only when .repo-standard.toml says so.
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set dotenv-load := false
+import? "just.local"
+
+default:
+    @just --list
+
+# Locked environment sync; verifies tool versions.
+setup:
+@% if profile != 'rust' %@
+    uv sync --locked --all-packages
+@% else %@
+    uv sync --locked
+@% endif %@
+    uv run --locked repo-standard task versions
+
+# Install the pinned pre-commit hooks into this checkout only.
+hooks:
+    uv run --locked pre-commit install
+
+# Baseline gates, in CI order.
+check: conformance fmt-check lint typecheck test contract doctest docs data secrets deny build smoke
+
+fmt:
+    uv run --locked ruff format .
+    uv run --locked ruff check --fix --unsafe-fixes=false .
+@% if profile in ['rust', 'mixed'] %@
+    cargo fmt --all
+@% endif %@
+
+fmt-check:
+    uv run --locked ruff format --check .
+@% if profile in ['rust', 'mixed'] %@
+    cargo fmt --all -- --check
+@% endif %@
+
+lint:
+    uv run --locked ruff check .
+@% if profile in ['rust', 'mixed'] %@
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+@% endif %@
+    uv run --locked repo-standard task shellcheck
+
+typecheck:
+    uv run --locked mypy
+
+test:
+    uv run --locked pytest -m "not slow and not live and not real"
+@% if profile in ['rust', 'mixed'] %@
+    cargo test --workspace --locked
+@% endif %@
+
+contract:
+@% if profile in ['rust', 'mixed'] %@
+    cargo build --workspace --locked
+@% endif %@
+    uv run --locked pytest tests/contract -m "not live and not real"
+
+doctest:
+@% if profile in ['rust', 'mixed'] %@
+    cargo test --workspace --doc --locked
+@% else %@
+    @echo "skip: capability absent (rust)"
+@% endif %@
+
+test-full:
+    uv run --locked pytest -m "not live and not real"
+@% if profile in ['rust', 'mixed'] %@
+    cargo test --workspace --locked -- --include-ignored
+@% endif %@
+
+test-live:
+    uv run --locked pytest -m live
+
+test-real:
+    uv run --locked pytest -m real
+
+docs:
+    uv run --locked repo-standard docs --root .
+
+data:
+    uv run --locked repo-standard data --root .
+
+secrets:
+    gitleaks dir . --redact --no-banner
+
+deny:
+@% if profile in ['rust', 'mixed'] %@
+    cargo deny check
+@% else %@
+    @echo "skip: capability absent (rust)"
+@% endif %@
+    uv run --locked repo-standard task pip-audit
+
+build:
+    uv run --locked repo-standard task build
+
+smoke:
+    uv run --locked repo-standard task smoke
+
+conformance:
+    uv run --locked repo-standard check --root . --format json --baseline .standard/baseline.json
+
+# Pinned Copier update entry; refuses a dirty tree. Usage: just standard-update VERSION
+standard-update VERSION:
+    uv run --locked repo-standard task standard-update {{VERSION}}
+
+run *args:
+    uv run --locked repo-standard task run -- {{args}}
+
+doctor:
+    uv run --locked repo-standard task doctor
+
+# Report only; removal needs the explicit apply flag handled by agent-setup.
+wt-gc:
+    uv run --locked repo-standard task wt-gc
+
+release-check: check test-full
+    uv run --locked repo-standard task release-check

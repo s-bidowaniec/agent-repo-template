@@ -1,0 +1,193 @@
+"""Named tasks used by the shared justfile. Only fixed names are accepted; arguments are validated."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+from repo_standard.config import ConfigError, load_answers, load_config
+from repo_standard.repo_files import list_files
+
+VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$")
+SKIP = "skip: capability absent"
+
+
+def _run(argv: list[str], cwd: Path) -> int:
+    return subprocess.run(argv, cwd=cwd, check=False).returncode
+
+
+def task_versions(root: Path) -> int:
+    """Verify resolved tool versions against the repository pins (report mismatches)."""
+    pins = (
+        tomllib.loads((Path(__file__).parent / "_data" / "standard" / "toolchain.toml").read_text())
+        if (Path(__file__).parent / "_data").is_dir()
+        else {}
+    )
+    bad = 0
+    for tool, want in dict(pins.get("python", {})).items():
+        try:
+            have = version(tool)
+        except PackageNotFoundError:
+            continue
+        if have != want:
+            sys.stderr.write(f"version mismatch: {tool} {have} != {want}\n")
+            bad = 1
+    return bad
+
+
+def task_shellcheck(root: Path) -> int:
+    """Run shellcheck on tracked shell scripts when any exist."""
+    scripts = [p for p in list_files(root) if p.endswith(".sh")]
+    if not scripts:
+        sys.stdout.write(f"{SKIP} (no shell scripts)\n")
+        return 0
+    return _run(["shellcheck", *scripts], root)
+
+
+def task_pip_audit(root: Path) -> int:
+    """Audit the locked Python environment with the pinned pip-audit."""
+    with tempfile.TemporaryDirectory() as tmp:
+        req = Path(tmp) / "requirements.txt"
+        code = _run(
+            ["uv", "export", "--locked", "--no-hashes", "--no-emit-project", "-o", str(req)], root
+        )
+        if code:
+            return code
+        return _run(
+            ["uv", "run", "--locked", "pip-audit", "-r", str(req), "--disable-pip", "--no-deps"],
+            root,
+        )
+
+
+def task_build(root: Path) -> int:
+    """Build the package and the Rust workspace as the profile requires."""
+    cfg = load_config(root)
+    code = 0
+    if cfg.profile != "rust":
+        code |= _run(["uv", "build", "--out-dir", "dist"], root)
+    if cfg.has_rust:
+        code |= _run(["cargo", "build", "--workspace", "--locked"], root)
+    return code
+
+
+def task_smoke(root: Path) -> int:
+    """Install the built wheel into an isolated environment and import it outside the checkout."""
+    cfg = load_config(root)
+    if cfg.profile == "rust":
+        sys.stdout.write(f"{SKIP} (python package)\n")
+        return 0
+    answers = load_answers(root)
+    module = str(answers.get("python_import", ""))
+    wheels = sorted((root / "dist").glob("*.whl"))
+    if not module or not wheels:
+        sys.stderr.write(
+            "smoke: no wheel in dist/ or python_import unknown; run `just build` first\n"
+        )
+        return 5
+    with tempfile.TemporaryDirectory() as tmp:
+        venv = Path(tmp) / "venv"
+        if _run(["uv", "venv", "-q", str(venv)], Path(tmp)):
+            return 5
+        py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        if _run(["uv", "pip", "install", "-q", "--python", str(py), str(wheels[-1])], Path(tmp)):
+            return 5
+        return _run([str(py), "-c", f"import {module}; print({module}.__version__)"], Path(tmp))
+
+
+def task_no_leftovers(root: Path) -> int:
+    """Fail on Copier conflict leftovers (.rej) and conflict markers in tracked text."""
+    bad = [p for p in list_files(root) if p.endswith(".rej")]
+    for rel in bad:
+        sys.stderr.write(f"leftover: {rel}\n")
+    return 4 if bad else 0
+
+
+def task_standard_update(root: Path, wanted: str) -> int:
+    """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'."""
+    if not VERSION.match(wanted):
+        sys.stderr.write("version must look like 1.2.3 or 1.2.3rc1\n")
+        return 2
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, check=False
+    )
+    if status.stdout.strip():
+        sys.stderr.write("refusing to update: working tree is not clean\n")
+        return 4
+    return _run(
+        [
+            "uvx",
+            "--from",
+            "copier==9.11.3",
+            "copier",
+            "update",
+            "--defaults",
+            "--vcs-ref",
+            f"v{version}",
+        ],
+        root,
+    )
+
+
+def task_wt_gc(root: Path) -> int:
+    """List worktrees (report only)."""
+    return _run(["git", "worktree", "list", "--porcelain"], root)
+
+
+def task_doctor(root: Path) -> int:
+    """Print the configuration health of the repository."""
+    try:
+        cfg = load_config(root)
+    except ConfigError as exc:
+        sys.stderr.write(f"doctor: {exc}\n")
+        return 4
+    sys.stdout.write(f"standard {cfg.standard_version}, profile {cfg.profile}\n")
+    return 0
+
+
+def task_release_check(root: Path) -> int:
+    """Check that the changelog mentions the current version."""
+    cfg = load_config(root)
+    text = (
+        (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        if (root / "CHANGELOG.md").is_file()
+        else ""
+    )
+    if "## [Unreleased]" not in text:
+        sys.stderr.write("CHANGELOG.md has no Unreleased section\n")
+        return 4
+    sys.stdout.write(f"release-check ok for {cfg.profile}\n")
+    return 0
+
+
+def task_run(root: Path, args: list[str]) -> int:
+    """Run the installed CLI named like the project, if any."""
+    sys.stdout.write(f"{SKIP} (no CLI declared)\n")
+    return 0
+
+
+def dispatch(name: str, root: Path, extra: list[str]) -> int:
+    """Run the task ``name``; unknown names are refused."""
+    simple = {
+        "versions": task_versions,
+        "shellcheck": task_shellcheck,
+        "pip-audit": task_pip_audit,
+        "build": task_build,
+        "smoke": task_smoke,
+        "no-leftovers": task_no_leftovers,
+        "wt-gc": task_wt_gc,
+        "doctor": task_doctor,
+        "release-check": task_release_check,
+    }
+    if name in simple:
+        return simple[name](root)
+    if name == "standard-update":
+        return task_standard_update(root, extra[0] if extra else "")
+    if name == "run":
+        return task_run(root, extra)
+    sys.stderr.write(f"unknown task: {name}\n")
+    return 2

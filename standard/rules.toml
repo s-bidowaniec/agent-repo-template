@@ -1,0 +1,25 @@
+# Rule catalogue of repo-standard/1 (IDs are stable; see docs/standard-ownership.md).
+schema_version = "repo-standard-rules/1"
+
+[families]
+STD-001 = "error"    # profile, version pin, managed-file drift, floating workflow refs
+STD-010 = "error"    # required files, AGENTS.md sections, placeholders, docs links
+STD-020 = "error"    # tool pins, lint/type settings, baseline expansion
+STD-030 = "blocker"  # data, secrets, local paths, private assets in public repos
+STD-040 = "error"    # dependency direction, copied platform helpers, import hacks
+STD-050 = "error"    # namespaces (MCP and env prefixes), tool-name collisions
+STD-080 = "error"    # exceptions: expired, malformed, over-long
+STD-090 = "warning"  # file size, language heuristics
+STD-100 = "info"     # suggestions
+
+[required_files]
+all = ["AGENTS.md", "CLAUDE.md", "README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md",
+       "llms.txt", ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", "justfile",
+       ".repo-standard.toml", ".copier-answers.yml", "docs/index.md", "docs/coding-style.md",
+       "docs/PLATFORM_CONTRACT.md", "docs/NAMESPACES.md", ".github/pull_request_template.md",
+       ".github/workflows/ci.yml", "pyproject.toml"]
+rust = ["Cargo.toml", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml"]
+
+[agents_sections]
+required = ["Purpose", "Read first", "Commands", "Rules", "Data", "Layout",
+            "Before you open a PR", "Handoff"]
