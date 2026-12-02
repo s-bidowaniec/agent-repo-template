@@ -32,6 +32,7 @@ packages = ["python/src/repo_standard"]
 line-length = 100
 target-version = "py311"
 src = ["python/src", "python/tests"]
+extend-exclude = ["examples", "template"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "PTH", "RUF", "C4", "PL",
