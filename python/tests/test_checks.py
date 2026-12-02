@@ -203,11 +203,16 @@ def test_without_a_registry_the_declared_prefixes_apply(tmp_path: Path) -> None:
 
 def test_public_tree_names_no_private_repository() -> None:
     root = Path(__file__).resolve().parents[2]
-    parts = ["mesh" + "forge", "qgis" + "-maps", "hydro" + "-(core|profiles|reports)", "house" + "-patterns", "droid" + "ops", "agent" + "-platform", "agent" + "-setup"]
+    parts = [
+        "mesh" + "forge",
+        "qgis" + "-maps",
+        "hydro" + "-(core|profiles|reports)",
+        "house" + "-patterns",
+        "droid" + "ops",
+        "agent" + "-platform",
+        "agent" + "-setup",
+    ]
     banned = re.compile("|".join(parts), re.I)
-        r"meshforge|qgis-maps|hydro-(core|profiles|reports)|house-patterns|droidops|agent-platform|agent-setup",
-        re.I,
-    )
     for path in [
         *root.glob("standard/**/*"),
         *root.glob("template/**/*"),

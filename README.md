@@ -8,10 +8,10 @@ registry of MCP and environment-variable prefixes.
 
 ```bash
 # New repository (pin a release tag; never "latest")
-uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc8 \
+uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc9 \
     https://github.com/s-bidowaniec/agent-repo-template.git ./my-repo
 # Required answers include standard_sha: the full commit SHA of that tag
-#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc8
+#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc9
 ```
 
 Multiselect answers (`capabilities`) need list syntax: `-d 'capabilities=[mcp, windows]'`.

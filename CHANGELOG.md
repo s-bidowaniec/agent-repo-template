@@ -4,7 +4,11 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
-## [1.0.0rc8] - 2026-12-02
+## [1.0.0rc9] - 2026-12-02
+
+Supersedes `v1.0.0rc8`, which was tagged by mistake with a broken test module (syntax error) and must not be used. Content is otherwise the rc8 list below.
+
+## [1.0.0rc8] - 2026-12-02 (withdrawn)
 
 ### Security
 
