@@ -7,6 +7,11 @@ on:
         description: Full commit SHA of the agent-repo-template release that the caller pins.
         required: true
         type: string
+      review-policy:
+        description: Evidence required by the review gate (model-record or owner-approval).
+        required: false
+        type: string
+        default: model-record
       bootstrap-maintainers:
         description: Comma-separated GitHub logins trusted only when the base branch has no CODEOWNERS yet.
         required: false
@@ -34,7 +39,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: "3.12"
-      - name: Verify review attestation for the head SHA
+      - name: Verify review evidence for the head SHA
         env:
           GH_TOKEN: ${{ github.token }}
           STANDARD_REPO: ${{ inputs.standard-repo }}
@@ -44,7 +49,8 @@ jobs:
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BOOTSTRAP: ${{ inputs.bootstrap-maintainers }}
+          REVIEW_POLICY: ${{ inputs.review-policy }}
         run: |
-          uvx --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
+          uvx --no-config --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
             repo-standard review --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
-            --base-sha "$BASE_SHA" --bootstrap-maintainers "$BOOTSTRAP"
+            --review-policy "$REVIEW_POLICY" --base-sha "$BASE_SHA" --bootstrap-maintainers "$BOOTSTRAP"

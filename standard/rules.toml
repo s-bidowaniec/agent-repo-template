@@ -16,9 +16,12 @@ STD-100 = "info"     # suggestions
 all = ["AGENTS.md", "CLAUDE.md", "README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md",
        "llms.txt", ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", "justfile",
        ".repo-standard.toml", ".copier-answers.yml", "docs/index.md", "docs/coding-style.md",
-       "docs/PLATFORM_CONTRACT.md", "docs/NAMESPACES.md", ".github/pull_request_template.md",
-       ".github/workflows/ci.yml", "pyproject.toml"]
+       "docs/PLATFORM_CONTRACT.md", "docs/NAMESPACES.md", "pyproject.toml"]
 rust = ["Cargo.toml", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml"]
+github = [".github/pull_request_template.md", ".github/workflows/ci.yml",
+          ".github/workflows/review.yml"]
+forgejo = [".forgejo/pull_request_template.md", ".forgejo/workflows/standard.yml",
+           ".forgejo/workflows/quality.yml", ".forgejo/workflows/review.yml"]
 
 [agents_sections]
 required = ["Purpose", "Read first", "Commands", "Rules", "Data", "Layout",

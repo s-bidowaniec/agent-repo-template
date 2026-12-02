@@ -35,13 +35,13 @@ def check_required_files(root: Path, cfg: RepoConfig) -> list[Finding]:
     """Return findings for missing required files, by profile."""
     rules = load_rules()
     required = dict(rules["required_files"])  # type: ignore[call-overload]
-    names = list(required["all"])
+    names = [*required["all"], *required[cfg.forge]]
     if cfg.has_rust:
         names += list(required["rust"])
     return [
         Finding("STD-010.missing-file", name, "required file is missing")
         for name in names
-        if not (root / name).exists()
+        if not (root / name).is_file()
     ]
 
 

@@ -82,3 +82,5 @@ def test_review_workflow_does_not_read_codeowners_from_the_checkout() -> None:
     text = (ROOT / ".github/workflows/reusable-review.yml").read_text()
     assert "--codeowners" not in text
     assert "--base-sha" in text
+    assert "checkout" not in text
+    assert '--review-policy "$REVIEW_POLICY"' in text

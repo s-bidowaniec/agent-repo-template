@@ -1,0 +1,38 @@
+name: quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate
+    runs-on: @{ forgejo_runner | tojson }@
+    timeout-minutes: 30
+    steps:
+      - name: Checkout event commit
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ github.token }}
+          FORGEJO_URL: @{ forgejo_url | tojson }@
+        run: |
+          server="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
+          : "${server:?Forgejo server URL is required}"
+          export GIT_AUTH_HEADER="Authorization: token $JOB_TOKEN"
+          git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
+          git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
+          git -C source checkout --detach "$GITHUB_SHA"
+      - name: Run quality checks
+        shell: bash
+        working-directory: source
+        run: |
+          gitleaks_version="$(gitleaks version)"
+          if [[ "$gitleaks_version" != "8.21.2" ]]; then
+            echo "Expected gitleaks 8.21.2, got $gitleaks_version" >&2
+            exit 1
+          fi
+          uvx --from rust-just==1.43.1 just check

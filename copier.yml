@@ -19,6 +19,9 @@ _exclude:
   - .git
   - "*.pyc"
   - __pycache__
+  - "@% if forge == 'forgejo' %@/.github/workflows@% endif %@"
+  - "@% if forge == 'forgejo' %@/.github/pull_request_template.md@% endif %@"
+  - "@% if forge == 'github' %@/.forgejo@% endif %@"
   # Profile applicability: no Rust files in Python-only repos, no Python seed in Rust-only repos.
   - "@% if profile not in ['rust', 'mixed'] %@/Cargo.toml@% endif %@"
   - "@% if profile not in ['rust', 'mixed'] %@/rust-toolchain.toml@% endif %@"
@@ -81,6 +84,30 @@ owner:
   type: str
   help: GitHub owner or organization
   default: s-bidowaniec
+forge:
+  type: str
+  help: Hosting forge (the Forgejo runner supplies the server and API URLs)
+  choices: [github, forgejo]
+  default: github
+review_policy:
+  type: str
+  help: Evidence required by the pull request review gate
+  choices: [model-record, owner-approval]
+  default: model-record
+forgejo_url:
+  type: str
+  when: "@{ forge == 'forgejo' }@"
+  help: Optional Forgejo server URL fallback (for example https://forgejo.example.org)
+  default: ""
+  validator: >-
+    @% if forgejo_url and not (forgejo_url | regex_search('^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$')) %@
+    Provide an HTTP(S) server URL without credentials or a query string.
+    @% endif %@
+forgejo_runner:
+  type: str
+  when: "@{ forge == 'forgejo' }@"
+  help: Runner label for the Forgejo Actions workflows
+  default: self-hosted
 adopt_existing:
   type: bool
   help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)

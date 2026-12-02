@@ -13,7 +13,7 @@ from typing import Any
 from copier import run_copy
 
 from repo_standard import __version__
-from repo_standard.config import RepoConfig, load_answers
+from repo_standard.config import DEFAULT_REVIEW_POLICY, RepoConfig, load_answers
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
 
@@ -100,8 +100,26 @@ def check_drift(root: Path) -> list[Finding]:
 
 
 def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
-    """Check that the version and the uv source pin match the Copier answers."""
+    """Check that the forge, review policy, version and source pin match the Copier answers."""
     findings: list[Finding] = []
+    if answers and cfg.forge != answers.get("forge", "github"):
+        findings.append(
+            Finding(
+                "STD-001.forge-mismatch",
+                ".repo-standard.toml",
+                "forge differs from .copier-answers.yml",
+                detail="forge",
+            )
+        )
+    if answers and cfg.review_policy != answers.get("review_policy", DEFAULT_REVIEW_POLICY):
+        findings.append(
+            Finding(
+                "STD-001.review-policy-mismatch",
+                ".repo-standard.toml",
+                "review_policy differs from .copier-answers.yml",
+                detail="review_policy",
+            )
+        )
     if answers and cfg.standard_version != str(answers.get("standard_version", "")):
         findings.append(
             Finding(

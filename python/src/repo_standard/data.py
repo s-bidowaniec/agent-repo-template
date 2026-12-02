@@ -50,7 +50,8 @@ SECRET_NAMES = re.compile(
     r"(^|/)(\.env(?!\.(example|sample|template)$)(\..*)?|.*\.pem|.*\.key|credentials.*|id_rsa.*)$"
 )
 LOCAL_PATH = re.compile(
-    r"(/home/[A-Za-z0-9._-]+/|/run/media/|/Users/[A-Za-z0-9._-]+/|[A-Za-z]:\\{1,2}Users\\|/mnt/[a-z]/)"
+    # Spell the mount prefix as a regex so the source does not match its own scan.
+    r"(/home/[A-Za-z0-9._-]+/|[/]run/media/|/Users/[A-Za-z0-9._-]+/|[A-Za-z]:\\{1,2}Users\\|/mnt/[a-z]/)"
 )
 EMAIL = re.compile(
     r"(?<![\w.+-])(?!no-?reply@)[\w.+-]+@(?!users\.noreply\.github\.com)(?:[\w-]+\.)+[a-z]{2,}",

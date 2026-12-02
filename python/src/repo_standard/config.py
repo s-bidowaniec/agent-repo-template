@@ -11,6 +11,9 @@ import yaml
 
 PROFILES = ("python", "rust", "mixed", "assets")
 CAPABILITIES = ("mcp", "native", "qgis", "windows")
+FORGES = ("github", "forgejo")
+REVIEW_POLICIES = ("model-record", "owner-approval")
+DEFAULT_REVIEW_POLICY = "model-record"
 
 
 class ConfigError(ValueError):
@@ -34,6 +37,8 @@ class RepoConfig:
     baseline_path: str
     exceptions_path: str
     raw: dict[str, Any] = field(default_factory=dict)
+    forge: str = "github"
+    review_policy: str = DEFAULT_REVIEW_POLICY
 
     @property
     def has_rust(self) -> bool:
@@ -59,6 +64,14 @@ def load_config(root: Path) -> RepoConfig:
     if profile not in PROFILES:
         msg = f"profile must be one of {PROFILES}"
         raise ConfigError(msg)
+    forge = data.get("forge", "github")
+    if forge not in FORGES:
+        msg = f"forge must be one of {FORGES}"
+        raise ConfigError(msg)
+    review_policy = data.get("review_policy", DEFAULT_REVIEW_POLICY)
+    if review_policy not in REVIEW_POLICIES:
+        msg = f"review_policy must be one of {REVIEW_POLICIES}"
+        raise ConfigError(msg)
     caps = tuple(str(c) for c in data.get("capabilities", []))
     unknown = [c for c in caps if c not in CAPABILITIES]
     if unknown:
@@ -79,6 +92,8 @@ def load_config(root: Path) -> RepoConfig:
         baseline_path=str(checks.get("legacy_baseline", ".standard/baseline.json")),
         exceptions_path=str(checks.get("exceptions", ".standard/exceptions.toml")),
         raw=data,
+        forge=forge,
+        review_policy=review_policy,
     )
 
 
