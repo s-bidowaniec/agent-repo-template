@@ -110,8 +110,20 @@ def task_no_leftovers(root: Path) -> int:
     return 4 if bad else 0
 
 
+def parse_ls_remote(output: str, wanted: str) -> str | None:
+    """Return the commit SHA a tag points to from ``git ls-remote --tags`` output (peeled preferred)."""
+    peeled = plain = None
+    for line in output.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref == f"refs/tags/v{wanted}^{{}}":
+            peeled = sha
+        elif ref == f"refs/tags/v{wanted}":
+            plain = sha
+    return peeled or plain
+
+
 def task_standard_update(root: Path, wanted: str) -> int:
-    """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'."""
+    """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'; refreshes the SHA pin."""
     if not VERSION.match(wanted):
         sys.stderr.write("version must look like 1.2.3 or 1.2.3rc1\n")
         return 2
@@ -121,19 +133,37 @@ def task_standard_update(root: Path, wanted: str) -> int:
     if status.stdout.strip():
         sys.stderr.write("refusing to update: working tree is not clean\n")
         return 4
-    return _run(
-        [
-            "uvx",
-            "--from",
-            "copier==9.14.1",
-            "copier",
-            "update",
-            "--defaults",
-            "--vcs-ref",
-            f"v{version}",
-        ],
-        root,
+    source = str(load_answers(root).get("_src_path", ""))
+    if not source.startswith("https://"):
+        sys.stderr.write(
+            "the recorded template source is not an https URL; cannot resolve the release\n"
+        )
+        return 5
+    remote = subprocess.run(
+        ["git", "ls-remote", "--tags", source, f"v{wanted}*"],
+        capture_output=True,
+        text=True,
+        check=False,
     )
+    sha = parse_ls_remote(remote.stdout, wanted)
+    if remote.returncode or not sha:
+        sys.stderr.write(f"cannot resolve tag v{wanted} in the template repository\n")
+        return 5
+    argv = [
+        "uvx",
+        "--from",
+        "copier==9.14.1",
+        "copier",
+        "update",
+        "--defaults",
+        "--vcs-ref",
+        f"v{wanted}",
+        "-d",
+        f"standard_sha={sha}",
+        "-d",
+        f"standard_version={wanted}",
+    ]
+    return _run(argv, root)
 
 
 def task_wt_gc(root: Path) -> int:

@@ -4,6 +4,12 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc4] - 2026-12-02
+
+### Fixed
+
+- `just standard-update VERSION` resolves the release SHA from the recorded https template source and refreshes `standard_sha` and `standard_version`, so the CI pins move with the update.
+
 ## [1.0.0rc3] - 2026-12-02
 
 ### Fixed

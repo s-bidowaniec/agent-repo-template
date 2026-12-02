@@ -15,6 +15,7 @@ from repo_standard.docs_check import check_tree
 from repo_standard.exceptions import is_waived, load_exceptions
 from repo_standard.findings import Finding
 from repo_standard.ratchet import apply_baseline, check_expansion
+from repo_standard.tasks import parse_ls_remote
 
 CFG = RepoConfig(
     "1.0.0rc1",
@@ -190,3 +191,9 @@ def test_review_gate_binds_to_the_head_sha() -> None:
 def test_local_template_source_in_answers_is_flagged(tmp_path: Path) -> None:
     _w(tmp_path, ".copier-answers.yml", "_src_path: /run/media/x/agent-repo-template\n")
     assert "STD-030.local-path" in {f.rule for f in check_data(tmp_path, CFG)}
+
+
+def test_ls_remote_prefers_the_peeled_commit() -> None:
+    out = "aaa\trefs/tags/v1.0.0rc3\nbbb\trefs/tags/v1.0.0rc3^{}\nccc\trefs/tags/v1.0.0rc30\n"
+    assert parse_ls_remote(out, "1.0.0rc3") == "bbb"
+    assert parse_ls_remote(out, "9.9.9") is None
