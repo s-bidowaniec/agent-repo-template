@@ -1,0 +1,34 @@
+name: quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ebony
+    timeout-minutes: 30
+    steps:
+      - name: Checkout event commit
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ github.token }}
+          FORGEJO_URL: @{ forgejo_url | tojson }@
+        run: |
+          server="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
+          : "${server:?Forgejo server URL is required}"
+          export GIT_AUTH_HEADER="Authorization: token $JOB_TOKEN"
+          git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
+          git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
+          git -C source checkout --detach "$GITHUB_SHA"
+      - name: Run quality checks
+        shell: bash
+        working-directory: source
+        run: |
+          gitleaks version
+          uvx --from rust-just just check

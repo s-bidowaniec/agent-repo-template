@@ -17,7 +17,7 @@ from repo_standard.config import ConfigError, load_config
 from repo_standard.docs import check_agents, check_links, standard_data
 from repo_standard.drift import write_lock
 from repo_standard.names import load_registry, namespaces_markdown
-from repo_standard.review import run_review
+from repo_standard.review import run_forgejo_review, run_review
 from repo_standard.tasks import dispatch
 
 
@@ -62,11 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
     lock = sub.add_parser("lock", help="write .standard/lock.json")
     lock.add_argument("--root", type=Path, default=Path())
     review = sub.add_parser("review", help="review gate for a pull request")
+    review.add_argument("--forge", choices=("github", "forgejo"), default="github")
     review.add_argument("--repo", required=True)
     review.add_argument("--pr", type=int, required=True)
     review.add_argument("--head-sha", required=True)
     review.add_argument(
-        "--base-sha", required=True, help="protected base commit; CODEOWNERS is read there"
+        "--base-sha", help="protected base commit for GitHub; CODEOWNERS is read there"
     )
     review.add_argument(
         "--bootstrap-maintainers",
@@ -146,6 +147,10 @@ def _cmd_lock(args: argparse.Namespace) -> int:
 
 
 def _cmd_review(args: argparse.Namespace) -> int:
+    if args.forge == "forgejo":
+        code, message = run_forgejo_review(args.repo, args.pr, args.head_sha)
+        sys.stderr.write(f"{message}\n")
+        return code
     bootstrap = {m.strip().lower() for m in args.bootstrap_maintainers.split(",") if m.strip()}
     return run_review(args.repo, args.pr, args.head_sha, args.base_sha, bootstrap)
 
@@ -176,7 +181,10 @@ COMMANDS = {
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return the exit code (0 clean, 4 policy refusal, 5 incomplete, 2 usage)."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "review" and args.forge == "github" and args.base_sha is None:
+        parser.error("review requires --base-sha for GitHub")
     start = time.monotonic()
     try:
         return COMMANDS[args.command](args)

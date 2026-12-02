@@ -32,3 +32,15 @@ render; semantic files are checked for required settings; seed files belong to t
 
 `adopted` (conforming), `adopting` (baseline plus expiring exceptions), `legacy` (frozen, named
 exceptions), `archived`. Repositories not in the private inventory are reported, not changed.
+
+## Forgejo adoption
+
+Set `forge=forgejo` in Copier for a private Forgejo repository. The public standard still comes
+from the pinned GitHub release. The generated workflows use the server and API URLs supplied by
+Forgejo Actions. Set `forgejo_url` if a server URL fallback is needed. The `ebony` host runner must
+have `uv` and gitleaks 8.21.2 on its PATH. Quality runs `just check` through
+`uvx --from rust-just just`.
+
+When switching an existing Copier repository, update the `forge` field in the repository-owned
+`.repo-standard.toml` to match the Copier answer. Apply the Forgejo branch protections after the
+workflows reach the base branch. See [Branch protection](branch-protection.md#forgejo-profile).

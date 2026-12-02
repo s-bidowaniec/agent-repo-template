@@ -1,0 +1,40 @@
+name: standard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: conformance
+    runs-on: ebony
+    timeout-minutes: 20
+    steps:
+      - name: Checkout event commit
+        shell: bash
+        env:
+          JOB_TOKEN: ${{ github.token }}
+          FORGEJO_URL: @{ forgejo_url | tojson }@
+        run: |
+          server="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
+          : "${server:?Forgejo server URL is required}"
+          export GIT_AUTH_HEADER="Authorization: token $JOB_TOKEN"
+          git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
+          git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
+          git -C source checkout --detach "$GITHUB_SHA"
+      - name: Run conformance
+        shell: bash
+        working-directory: source
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          STANDARD_REPO: @{ (owner ~ '/agent-repo-template') | tojson }@
+          STANDARD_SHA: "@{ standard_sha }@"
+        run: |
+          extra=()
+          if [[ -n "$BASE_SHA" ]]; then extra=(--merge-base "$BASE_SHA"); fi
+          uvx --no-config --from "git+https://github.com/$STANDARD_REPO.git@$STANDARD_SHA" \
+            repo-standard check --root . --expect-standard-sha "$STANDARD_SHA" "${extra[@]}"

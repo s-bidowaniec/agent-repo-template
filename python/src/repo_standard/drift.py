@@ -100,8 +100,17 @@ def check_drift(root: Path) -> list[Finding]:
 
 
 def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
-    """Check that the version and the uv source pin match the Copier answers."""
+    """Check that the forge, version and uv source pin match the Copier answers."""
     findings: list[Finding] = []
+    if answers and cfg.forge != answers.get("forge", "github"):
+        findings.append(
+            Finding(
+                "STD-001.forge-mismatch",
+                ".repo-standard.toml",
+                "forge differs from .copier-answers.yml",
+                detail="forge",
+            )
+        )
     if answers and cfg.standard_version != str(answers.get("standard_version", "")):
         findings.append(
             Finding(

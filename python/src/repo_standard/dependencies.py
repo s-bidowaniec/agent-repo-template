@@ -20,7 +20,9 @@ def check_workflow_pins(root: Path, expect_sha: str | None) -> list[Finding]:
     """Every ``uses:`` must be a full commit SHA (local ``./`` references are allowed)."""
     findings: list[Finding] = []
     for rel in list_files(root):
-        if not rel.startswith(".github/workflows/") or not rel.endswith((".yml", ".yaml")):
+        if not rel.startswith((".github/workflows/", ".forgejo/workflows/")) or not rel.endswith(
+            (".yml", ".yaml")
+        ):
             continue
         for ref in USES.findall(read_text(root, rel)):
             if ref.startswith("./") or ref.startswith("docker://"):

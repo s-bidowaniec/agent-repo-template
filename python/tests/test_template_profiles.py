@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -10,9 +11,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import yaml
 
-from helpers import render
-from repo_standard.config import load_config
+from helpers import git, render
+from repo_standard.check import CheckOptions, run_check
+from repo_standard.config import load_answers, load_config
 from repo_standard.data import check_data
 from repo_standard.docs import check_agents, check_placeholders
 
@@ -89,6 +92,71 @@ def test_ci_pins_everything_to_full_shas(renderer: Callable[..., Path]) -> None:
     for ref in re.findall(r"uses:\s*(\S+)", ci):
         assert re.search(r"@[0-9a-f]{40}$", ref), ref
     assert "quality / gate" in ci
+
+
+@pytest.mark.parametrize("forge", ["github", "forgejo"])
+def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], forge: str) -> None:
+    out = renderer(forge=forge)
+    answers = load_answers(out)
+    assert load_config(out).forge == answers["forge"] == forge
+    workflow_dir = out / f".{forge}/workflows"
+    other_dir = ".github" if forge == "forgejo" else ".forgejo"
+    assert not (out / other_dir / "workflows").exists()
+    workflow_names = {"standard.yml", "quality.yml"} if forge == "forgejo" else {"ci.yml"}
+    workflow_names.add("review.yml")
+    assert {p.name for p in workflow_dir.iterdir()} == workflow_names
+
+    answers["_src_path"] = "https://github.com/example/agent-repo-template.git"
+    (out / ".copier-answers.yml").write_text(yaml.safe_dump(answers))
+    (out / "uv.lock").touch()
+    git(out, "init", "-q", "-b", "main")
+    git(out, "add", "-A")
+    report = run_check(out)
+    assert report.exit_code() == 0, report.as_dict()
+
+    review_path = workflow_dir / "review.yml"
+    review_path.write_text(review_path.read_text() + "\n# Local edit\n")
+    rel = review_path.relative_to(out).as_posix()
+    assert ("STD-001.drift", rel) in {(f.rule, f.path) for f in run_check(out).blocking}
+
+    shutil.rmtree(workflow_dir)
+    findings = run_check(out, CheckOptions(with_drift=False)).blocking
+    assert {f.path for f in findings if f.rule == "STD-010.missing-file"} == {
+        f".{forge}/workflows/{name}" for name in workflow_names
+    }
+
+
+def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
+    host = "https://forgejo.example.org/forge"
+    out = renderer(forge="forgejo", forgejo_url=host)
+    workflows = out / ".forgejo/workflows"
+    for name, job_id in (("standard", "conformance"), ("quality", "gate"), ("review", "gate")):
+        # BaseLoader keeps the Actions key `on` as a string and constructs only plain data.
+        workflow = yaml.load(
+            (workflows / f"{name}.yml").read_text(),
+            Loader=yaml.BaseLoader,  # noqa: S506
+        )
+        assert workflow["name"] == name
+        job = workflow["jobs"][job_id]
+        assert job["name"] == job_id
+        assert job["runs-on"] == "ebony"
+        script = "\n".join(step["run"] for step in job["steps"])
+        if name == "review":
+            events = workflow["on"]["pull_request_target"]["types"]
+            assert events == ["opened", "reopened", "synchronize", "edited"]
+            assert "repo-standard review --forge forgejo" in script
+            assert "checkout" not in script
+            assert "clone" not in script
+        else:
+            assert "pull_request" in workflow["on"]
+            checkout, check = job["steps"]
+            assert checkout["env"]["FORGEJO_URL"] == host
+            assert "--config-env=http.extraHeader=GIT_AUTH_HEADER clone" in checkout["run"]
+            assert 'checkout --detach "$GITHUB_SHA"' in checkout["run"]
+            assert "JOB_TOKEN" not in check.get("env", {})
+            if name == "quality":
+                assert "uvx --from rust-just just check" in check["run"]
+                assert "gitleaks version" in check["run"]
 
 
 @pytest.mark.parametrize("profile", PROFILES)

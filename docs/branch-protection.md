@@ -9,7 +9,7 @@ Required status checks (stable names, never matrix labels):
 - `quality / gate`
 - `review / gate`
 
-Settings: require pull requests, dismiss stale approvals on new commits, disallow force pushes and
+GitHub settings: require pull requests, dismiss stale approvals on new commits, disallow force pushes and
 deletions, require linear history (squash merge). The owner remains the merge authority.
 
 ## Review gate rules (rc8)
@@ -27,3 +27,17 @@ deletions, require linear history (squash merge). The owner remains the merge au
 in the PR body. When agents and the owner share one GitHub account, automation cannot prove that the
 reviewing model differs from the implementing model; the owner's attestation of the SHA is the
 control, and the PR records the actual models.
+
+## Forgejo profile
+
+Require the Forgejo check contexts corresponding to `standard / conformance`, `quality / gate`
+and `review / gate`. Use the context strings reported by the instance, which may include the
+trigger event. The review workflow must already be on the protected base branch for
+`pull_request_target` to use it.
+
+Agents squash-merge their own PRs after an independent review by a different model and green checks.
+The review gate reads the current PR description through the Forgejo API. Under `## Review record`,
+fill in `Implementing model:`, `Reviewing model:` and `Reviewed head SHA:`. The reviewer must
+differ from the implementing model and must have completed the review. The SHA must match the
+current PR head. Editing the description reruns the gate. After a new push, get an independent
+review of the new head and update the record.
