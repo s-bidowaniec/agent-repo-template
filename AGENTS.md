@@ -22,7 +22,7 @@ private inventory, project data, machine paths or credentials: it is public.
 | Set up | `uv sync` |
 | Lint, types, tests | `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` |
 | Regenerate the registry doc | `uv run repo-standard namespaces --write template/docs/NAMESPACES.md` |
-| Render a profile by hand | `uvx --from copier==9.11.3 copier copy --vcs-ref HEAD . /tmp/x` |
+| Render a profile by hand | `uvx --from copier==9.14.1 copier copy --vcs-ref HEAD . /tmp/x` |
 
 ## Rules
 

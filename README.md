@@ -8,10 +8,10 @@ registry of MCP and environment-variable prefixes.
 
 ```bash
 # New repository (pin a release tag; never "latest")
-uvx --from copier==9.11.3 copier copy --vcs-ref v1.0.0rc1 \
+uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc2 \
     https://github.com/s-bidowaniec/agent-repo-template.git ./my-repo
 # Required answers include standard_sha: the full commit SHA of that tag
-#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc1
+#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc2
 ```
 
 Always copy from the URL, not from a local path: a local source path would be recorded in

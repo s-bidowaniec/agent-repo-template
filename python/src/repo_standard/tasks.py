@@ -94,7 +94,10 @@ def task_smoke(root: Path) -> int:
         if _run(["uv", "venv", "-q", str(venv)], Path(tmp)):
             return 5
         py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-        if _run(["uv", "pip", "install", "-q", "--python", str(py), str(wheels[-1])], Path(tmp)):
+        if _run(
+            ["uv", "pip", "install", "-q", "--python", str(py), str(wheels[-1].resolve())],
+            Path(tmp),
+        ):
             return 5
         return _run([str(py), "-c", f"import {module}; print({module}.__version__)"], Path(tmp))
 
@@ -122,7 +125,7 @@ def task_standard_update(root: Path, wanted: str) -> int:
         [
             "uvx",
             "--from",
-            "copier==9.11.3",
+            "copier==9.14.1",
             "copier",
             "update",
             "--defaults",

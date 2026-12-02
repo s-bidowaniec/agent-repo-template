@@ -93,7 +93,7 @@ def check_names(root: Path, cfg: RepoConfig, repo: str) -> list[Finding]:
             )
         ]
     findings: list[Finding] = []
-    if cfg.env_prefix != entry.get("env_prefix", ""):
+    if cfg.env_prefix.rstrip("_") != entry.get("env_prefix", "").rstrip("_"):
         findings.append(
             Finding(
                 "STD-050.env-prefix-config",

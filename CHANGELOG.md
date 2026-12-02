@@ -4,6 +4,18 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc2] - 2026-12-02
+
+### Changed
+
+- Tool pins: copier 9.14.1 (advisories PYSEC-2026-2134/2135 fixed there) and pytest 9.0.3 (PYSEC-2026-1845), found by the pinned pip-audit.
+- Namespace check compares env prefixes without the trailing underscore.
+
+### Fixed
+
+- `repo-standard task smoke` resolves the wheel path before installing.
+- `scripts/setup_labels.py` passes the standard lint rules.
+
 ### Added
 
 - Copier template with profiles `python`, `rust`, `mixed`, `assets`.
