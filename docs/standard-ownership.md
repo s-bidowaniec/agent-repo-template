@@ -42,6 +42,41 @@ label registered with Forgejo Actions. It defaults to `self-hosted` for all thre
 runner must have `uv` and gitleaks 8.21.2 on its PATH. The quality gate checks the gitleaks version
 and runs `uvx --from rust-just==1.43.1 just check`.
 
-When switching an existing Copier repository, update the `forge` field in the repository-owned
-`.repo-standard.toml` to match the Copier answer. Apply the Forgejo branch protections after the
-workflows reach the base branch. See [Branch protection](branch-protection.md#forgejo-profile).
+When switching an existing Copier repository, run `just standard-update VERSION -d forge=forgejo`
+and pass the desired runner label and review policy as additional `-d KEY=VALUE` pairs.
+
+On the first adoption PR, there is no `review / gate (pull_request_target)` status because Forgejo
+loads that workflow from the base branch. After the independent review, run the same gate from
+a trusted checkout outside the PR worktree. Set `FORGEJO_API_URL` to the server's API URL ending
+in `/api/v1` and export a read-only `FORGEJO_TOKEN` with access to the repository. Set
+`STANDARD_SOURCE` to the public template's HTTPS Git URL and `STANDARD_SHA` to the trusted
+release's full commit SHA. Use the reviewed PR head SHA as `HEAD_SHA`.
+
+```bash
+uvx --no-config --from "git+${STANDARD_SOURCE}@${STANDARD_SHA}" \
+  repo-standard review --forge forgejo --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
+```
+
+For owner approval, add `--review-policy owner-approval --base-sha "$BASE_SHA"` with the protected
+base commit and `--bootstrap-maintainers "$REPO_OWNER"` for a base without CODEOWNERS. Run the
+command again if the PR head changes. Record the successful verdict for that head on the PR
+before merging, then require the Forgejo contexts once the workflows reach the protected branch.
+See [Branch protection](branch-protection.md#forgejo-profile).
+
+## Updating an existing repository
+
+The update command resolves the requested release and synchronizes the Copier answers,
+`.repo-standard.toml`, the version in `AGENTS.md`, the source revision in `pyproject.toml` and
+`uv.lock`. Run it in a clean worktree and review the resulting diff.
+
+If the repository's existing justfile has the older `standard-update VERSION:` recipe, use the
+update command from the trusted target release. Set `STANDARD_SOURCE` and `STANDARD_SHA` as above
+and `VERSION` to that release version, without the leading `v`.
+
+```bash
+uvx --no-config --from "git+${STANDARD_SOURCE}@${STANDARD_SHA}" \
+  repo-standard task standard-update -- "$VERSION" -d forge=forgejo
+```
+
+To enable the same answer forwarding in future updates, copy the `standard-update` recipe from
+the release's rendered justfile into the repository-owned justfile.

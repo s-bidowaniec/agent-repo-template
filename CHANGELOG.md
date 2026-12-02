@@ -4,6 +4,17 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Fixed
+
+- Documented the trusted local Forgejo review gate for the first adoption PR and the exact
+  Forgejo status contexts to require after adoption.
+- `just standard-update` forwards Copier answers and synchronizes the forge, review policy,
+  release pins and `uv.lock`. Conformance identifies stale settings after a plain Copier update.
+- The docs checker treats unstaged deletions as absent. Links to deleted files are reported at
+  the source link.
+- Copier preserves repository-owned `tools/check_docs.py` and `tools/check_no_data.py` on
+  adoption and update.
+
 ## [1.0.0rc10] - 2026-12-02
 
 ### Added

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,8 +13,11 @@ import yaml
 PROFILES = ("python", "rust", "mixed", "assets")
 CAPABILITIES = ("mcp", "native", "qgis", "windows")
 FORGES = ("github", "forgejo")
+DEFAULT_FORGE = "github"
 REVIEW_POLICIES = ("model-record", "owner-approval")
 DEFAULT_REVIEW_POLICY = "model-record"
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?"
+AGENTS_VERSION = re.compile(rf"(?<=repo-standard/)({VERSION_PATTERN})(?!\w|\.\w)")
 
 
 class ConfigError(ValueError):
@@ -37,7 +41,7 @@ class RepoConfig:
     baseline_path: str
     exceptions_path: str
     raw: dict[str, Any] = field(default_factory=dict)
-    forge: str = "github"
+    forge: str = DEFAULT_FORGE
     review_policy: str = DEFAULT_REVIEW_POLICY
 
     @property
@@ -64,7 +68,7 @@ def load_config(root: Path) -> RepoConfig:
     if profile not in PROFILES:
         msg = f"profile must be one of {PROFILES}"
         raise ConfigError(msg)
-    forge = data.get("forge", "github")
+    forge = data.get("forge", DEFAULT_FORGE)
     if forge not in FORGES:
         msg = f"forge must be one of {FORGES}"
         raise ConfigError(msg)

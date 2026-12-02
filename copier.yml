@@ -79,6 +79,8 @@ _skip_if_exists:
   - .standard/baseline.json
   - .standard/exceptions.toml
   - .github/CODEOWNERS
+  - tools/check_docs.py
+  - tools/check_no_data.py
 
 owner:
   type: str

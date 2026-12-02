@@ -9,6 +9,7 @@ from pathlib import Path
 
 from helpers import git
 from repo_standard import names, review
+from repo_standard.check import CheckOptions, run_check
 from repo_standard.config import RepoConfig
 from repo_standard.data import check_data
 from repo_standard.dependencies import check_uv_sources, check_workflow_pins
@@ -147,6 +148,25 @@ def test_docs_checker_requires_tracked_targets_and_anchors(tmp_path: Path) -> No
     assert any("untracked" in p for p in problems)
 
 
+def test_conformance_treats_unstaged_markdown_deletions_as_absent(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    _w(
+        tmp_path,
+        ".repo-standard.toml",
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\n',
+    )
+    _w(tmp_path, "README.md", "# Demo\n[Guide](guide.md)\n")
+    _w(tmp_path, "guide.md", "# Guide\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "docs")
+    (tmp_path / "guide.md").unlink()
+    report = run_check(tmp_path, CheckOptions(with_drift=False))
+    docs_findings = [f for f in report.findings if f.rule == "STD-010.docs-link"]
+    assert [(f.path, f.message) for f in docs_findings] == [
+        ("README.md", "README.md:2: broken link -> 'guide.md' (missing)")
+    ]
+
+
 def test_registry_has_no_prefix_collisions_and_docs_are_generated() -> None:
     registry = names.load_registry()
     assert names.check_registry_consistency(registry) == []
@@ -250,16 +270,17 @@ def test_ls_remote_prefers_the_peeled_commit() -> None:
 
 def test_semantic_pins_follow_the_update(tmp_path: Path) -> None:
     old, new = "a" * 40, "b" * 40
-    _w(tmp_path, ".repo-standard.toml", 'standard_version = "1.0.0rc1"\n')
-    _w(tmp_path, "AGENTS.md", "Standard: **repo-standard/1.0.0rc1**.\n")
+    _w(tmp_path, ".repo-standard.toml", "standard_version = '1.0.0rc1' # release\n[checks]\n")
+    _w(tmp_path, "AGENTS.md", "Standard: **repo-standard/1.0.0rc1**. Uses repo-standard/1.\n")
     _w(
         tmp_path,
         "pyproject.toml",
-        f'repo-standard = {{ git = "https://github.com/o/agent-repo-template.git", rev = "{old}" }}\n',
+        f"[tool.uv.sources]\nrepo-standard = {{rev='{old}', git='https://example.org/tpl.git'}}\n",
     )
     answers = {"standard_version": "1.0.0rc2", "standard_sha": new}
     assert {f.rule for f in check_version_sync(tmp_path, CFG_V1, answers)} == {
         "STD-001.version-mismatch",
+        "STD-001.agents-version-mismatch",
         "STD-001.pin-mismatch",
     }
     assert sorted(sync_semantic_pins(tmp_path, "1.0.0rc2", new)) == [
@@ -271,6 +292,8 @@ def test_semantic_pins_follow_the_update(tmp_path: Path) -> None:
         "1.0.0rc2", "python", (), "3.12", "python/src", "public", "MIT", "DEMO", "", 120, "b", "e"
     )
     assert check_version_sync(tmp_path, synced, answers) == []
+    assert "Uses repo-standard/1." in (tmp_path / "AGENTS.md").read_text()
+    assert "# release\n" in (tmp_path / ".repo-standard.toml").read_text()
 
 
 def test_env_example_is_not_a_secret_file(tmp_path: Path) -> None:

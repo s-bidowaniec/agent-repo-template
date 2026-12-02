@@ -288,11 +288,12 @@ def check_tree(
             return [f"Git discovery failed (cannot run git): {error}"]
         except subprocess.CalledProcessError as error:
             return [f"Git discovery failed: {os.fsdecode(error.stderr).strip()}"]
-        markdown = sorted(path for path in tracked if path.suffix.lower() == ".md")
-        if not markdown:
+        if not any(path.suffix.lower() == ".md" for path in tracked):
             return [
                 "Git discovery found no tracked Markdown files (use --no-git for standalone trees)"
             ]
+        tracked = {path for path in tracked if path.exists() or path.is_symlink()}
+        markdown = sorted(path for path in tracked if path.suffix.lower() == ".md")
     else:
         markdown = sorted(
             path

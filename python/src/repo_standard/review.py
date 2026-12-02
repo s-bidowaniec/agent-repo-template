@@ -174,10 +174,12 @@ def run_github_record(repo: str, pr: int, event_head: str) -> tuple[int, str]:
 
 
 def _forgejo_api(endpoint: str) -> Any:
-    api_url = os.environ.get("GITHUB_API_URL", "").rstrip("/")
+    api_url = (os.environ.get("FORGEJO_API_URL") or os.environ.get("GITHUB_API_URL", "")).rstrip(
+        "/"
+    )
     if not api_url:
         api_url = os.environ.get("GITHUB_SERVER_URL", "").rstrip("/") + "/api/v1"
-    job_token = os.environ.get("GITHUB_TOKEN")
+    job_token = os.environ.get("FORGEJO_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not job_token or urlsplit(api_url).scheme not in ("https", "http"):
         msg = "Forgejo API URL and job token are required"
         raise ValueError(msg)

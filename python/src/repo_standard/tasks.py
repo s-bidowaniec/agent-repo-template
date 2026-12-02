@@ -10,10 +10,19 @@ import tomllib
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from repo_standard.config import ConfigError, load_answers, load_config
+import tomlkit
+
+from repo_standard.config import (
+    AGENTS_VERSION,
+    DEFAULT_FORGE,
+    DEFAULT_REVIEW_POLICY,
+    VERSION_PATTERN,
+    ConfigError,
+    load_answers,
+    load_config,
+)
 from repo_standard.repo_files import list_files
 
-VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$")
 SKIP = "skip: capability absent"
 
 
@@ -123,41 +132,58 @@ def parse_ls_remote(output: str, wanted: str) -> str | None:
 
 
 def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
-    """Rewrite the version and SHA pins in semantic files that Copier does not own; return changed paths."""
-    rules = {
-        ".repo-standard.toml": (
-            r'(?m)^standard_version = "[^"]*"',
-            f'standard_version = "{wanted}"',
-        ),
-        "AGENTS.md": (r"repo-standard/[0-9][0-9A-Za-z.]*", f"repo-standard/{wanted}"),
-        "pyproject.toml": (
-            r'(repo-standard = \{ git = "[^"]+", rev = ")[0-9a-f]{40}(" \})',
-            rf"\g<1>{sha}\g<2>",
-        ),
-    }
+    """Sync release pins and policy fields in repository-owned files."""
+    answers = load_answers(root)
     changed: list[str] = []
-    for rel, (pattern, replacement) in rules.items():
+    for rel in (".repo-standard.toml", "AGENTS.md", "pyproject.toml"):
         path = root / rel
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
-        new = re.sub(pattern, replacement, text)
+        if rel == "AGENTS.md":
+            new = AGENTS_VERSION.sub(wanted, text)
+        else:
+            doc = tomlkit.parse(text)
+            if rel == ".repo-standard.toml":
+                doc["standard_version"] = wanted
+                doc["forge"] = answers.get("forge", DEFAULT_FORGE)
+                doc["review_policy"] = answers.get("review_policy", DEFAULT_REVIEW_POLICY)
+            else:
+                source = doc.get("tool", {}).get("uv", {}).get("sources", {}).get("repo-standard")
+                if isinstance(source, dict) and "git" in source:
+                    source["rev"] = sha
+            new = doc.as_string()
         if new != text:
             path.write_text(new, encoding="utf-8")
             changed.append(rel)
     return changed
 
 
-def task_standard_update(root: Path, wanted: str) -> int:
+def _validate_update_args(wanted: str, extra: list[str]) -> None:
+    if not re.fullmatch(VERSION_PATTERN, wanted):
+        raise ValueError("version must look like 1.2.3 or 1.2.3rc1")
+    if len(extra) % 2:
+        raise ValueError("answer flags require a value")
+    for flag, answer in zip(extra[::2], extra[1::2], strict=True):
+        key, equals, _ = answer.partition("=")
+        if flag not in ("-d", "--data") or not equals or not re.fullmatch(r"[a-zA-Z]\w*", key):
+            raise ValueError("expected -d KEY=VALUE")
+        if key in ("standard_version", "standard_sha"):
+            raise ValueError(f"{key} is set by the release tag")
+
+
+def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'; refreshes the SHA pin."""
-    if not VERSION.match(wanted):
-        sys.stderr.write("version must look like 1.2.3 or 1.2.3rc1\n")
+    try:
+        _validate_update_args(wanted, extra)
+    except ValueError as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
         return 2
     status = subprocess.run(
         ["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, check=False
     )
-    if status.stdout.strip():
-        sys.stderr.write("refusing to update: working tree is not clean\n")
+    if status.returncode or status.stdout.strip():
+        sys.stderr.write("standard-update requires a clean Git worktree\n")
         return 4
     source = str(load_answers(root).get("_src_path", ""))
     if not source.startswith("https://"):
@@ -172,7 +198,7 @@ def task_standard_update(root: Path, wanted: str) -> int:
         check=False,
     )
     sha = parse_ls_remote(remote.stdout, wanted)
-    if remote.returncode or not sha:
+    if remote.returncode or not sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
         sys.stderr.write(f"cannot resolve tag v{wanted} in the template repository\n")
         return 5
     argv = [
@@ -184,16 +210,18 @@ def task_standard_update(root: Path, wanted: str) -> int:
         "--defaults",
         "--vcs-ref",
         f"v{wanted}",
+        *extra,
         "-d",
         f"standard_sha={sha}",
         "-d",
         f"standard_version={wanted}",
     ]
     code = _run(argv, root)
-    if code == 0:
-        for rel in sync_semantic_pins(root, wanted, sha):
-            sys.stdout.write(f"updated pin in {rel}; run `uv lock` and review the diff\n")
-    return code
+    if code:
+        return code
+    for rel in sync_semantic_pins(root, wanted, sha):
+        sys.stdout.write(f"updated standard settings in {rel}\n")
+    return _run(["uv", "lock"], root) if (root / "pyproject.toml").is_file() else 0
 
 
 def task_wt_gc(root: Path) -> int:
@@ -249,7 +277,7 @@ def dispatch(name: str, root: Path, extra: list[str]) -> int:
     if name in simple:
         return simple[name](root)
     if name == "standard-update":
-        return task_standard_update(root, extra[0] if extra else "")
+        return task_standard_update(root, extra[0] if extra else "", extra[1:])
     if name == "run":
         return task_run(root, extra)
     sys.stderr.write(f"unknown task: {name}\n")

@@ -102,14 +102,15 @@ def test_github_owner_approval_uses_base_maintainers(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize(
-    ("env", "api"),
+    ("env", "api", "token_env"),
     [
-        ("GITHUB_API_URL", "https://forgejo.example.org/forge/api/v1"),
-        ("GITHUB_SERVER_URL", "https://forgejo.example.org/forge"),
+        ("GITHUB_API_URL", "https://forgejo.example.org/forge/api/v1", "GITHUB_TOKEN"),
+        ("GITHUB_SERVER_URL", "https://forgejo.example.org/forge", "GITHUB_TOKEN"),
+        ("FORGEJO_API_URL", "https://forgejo.example.org/forge/api/v1", "FORGEJO_TOKEN"),
     ],
 )
 def test_cli_reads_live_pr_metadata(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str, api: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str, api: str, token_env: str
 ) -> None:
     def api_request(request: Request, *, timeout: float) -> object:
         assert timeout > 0
@@ -120,10 +121,16 @@ def test_cli_reads_live_pr_metadata(
         return payload.open("rb")
 
     payload = tmp_path / "pull.json"
-    monkeypatch.delenv("GITHUB_API_URL", raising=False)
-    monkeypatch.delenv("GITHUB_SERVER_URL", raising=False)
+    for name in (
+        "GITHUB_API_URL",
+        "GITHUB_SERVER_URL",
+        "GITHUB_TOKEN",
+        "FORGEJO_API_URL",
+        "FORGEJO_TOKEN",
+    ):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(env, api)
-    monkeypatch.setenv("GITHUB_TOKEN", "fixture")
+    monkeypatch.setenv(token_env, "fixture")
     monkeypatch.setattr(review, "urlopen", api_request)
     args = ["review", "--forge", "forgejo", "--repo", "demo/tool", "--pr", "42", "--head-sha", HEAD]
     payload.write_text(json.dumps({"body": RECORD, "head": {"sha": HEAD}}))
