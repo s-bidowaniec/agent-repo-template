@@ -103,6 +103,11 @@ forgejo_url:
     @% if forgejo_url and not (forgejo_url | regex_search('^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$')) %@
     Provide an HTTP(S) server URL without credentials or a query string.
     @% endif %@
+forgejo_runner:
+  type: str
+  when: "@{ forge == 'forgejo' }@"
+  help: Runner label for the Forgejo Actions workflows
+  default: self-hosted
 adopt_existing:
   type: bool
   help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)

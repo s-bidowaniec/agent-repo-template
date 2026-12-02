@@ -12,6 +12,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ### Changed
 
+- Forgejo workflows use the Copier `forgejo_runner` label, which defaults to `self-hosted`.
+  The quality gate pins `rust-just` to 1.43.1 and requires gitleaks 8.21.2.
 - Both forges default to `review_policy = "model-record"`. The review gate checks the live PR
   description for an independent review of the current head. Repositories can opt into
   `owner-approval` to require maintainer approval or attestation.

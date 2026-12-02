@@ -11,7 +11,7 @@ permissions:
 jobs:
   conformance:
     name: conformance
-    runs-on: ebony
+    runs-on: @{ forgejo_runner | tojson }@
     timeout-minutes: 20
     steps:
       - name: Checkout event commit

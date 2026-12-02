@@ -19,7 +19,7 @@ concurrency:
 jobs:
   gate:
     name: gate
-    runs-on: ebony
+    runs-on: @{ forgejo_runner | tojson }@
     timeout-minutes: 20
     steps:
       - name: Verify review evidence for the head SHA

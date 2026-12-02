@@ -102,6 +102,7 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
     answers = load_answers(out)
     assert load_config(out).forge == answers["forge"] == forge
     assert load_config(out).review_policy == answers["review_policy"] == "model-record"
+    assert ("forgejo_runner" in answers) is (forge == "forgejo")
     workflow_dir = out / f".{forge}/workflows"
     other_dir = ".github" if forge == "forgejo" else ".forgejo"
     assert not (out / other_dir / "workflows").exists()
@@ -129,9 +130,13 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
     }
 
 
-def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
+@pytest.mark.parametrize("runner_label", [None, "linux-x64"])
+def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str | None) -> None:
     host = "https://forgejo.example.org/forge"
-    out = renderer(forge="forgejo", forgejo_url=host)
+    runner_answers = {} if runner_label is None else {"forgejo_runner": runner_label}
+    out = renderer(forge="forgejo", forgejo_url=host, **runner_answers)
+    expected_runner = runner_label or "self-hosted"
+    assert load_answers(out)["forgejo_runner"] == expected_runner
     workflows = out / ".forgejo/workflows"
     for name, job_id in (("standard", "conformance"), ("quality", "gate"), ("review", "gate")):
         # BaseLoader keeps the Actions key `on` as a string and constructs only plain data.
@@ -142,7 +147,7 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
         assert workflow["name"] == name
         job = workflow["jobs"][job_id]
         assert job["name"] == job_id
-        assert job["runs-on"] == "ebony"
+        assert job["runs-on"] == expected_runner
         script = "\n".join(step["run"] for step in job["steps"])
         if name == "review":
             events = workflow["on"]["pull_request_target"]["types"]
@@ -159,8 +164,10 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path]) -> None:
             assert 'checkout --detach "$GITHUB_SHA"' in checkout["run"]
             assert "JOB_TOKEN" not in check.get("env", {})
             if name == "quality":
-                assert "uvx --from rust-just just check" in check["run"]
-                assert "gitleaks version" in check["run"]
+                pins = tomllib.loads((out / ".standard/toolchain.toml").read_text())["binaries"]
+                assert f"uvx --from rust-just=={pins['just']} just check" in check["run"]
+                assert 'gitleaks_version="$(gitleaks version)"' in check["run"]
+                assert f'[[ "$gitleaks_version" != "{pins["gitleaks"]}" ]]' in check["run"]
 
 
 @pytest.mark.parametrize("policy", ["model-record", "owner-approval"])
