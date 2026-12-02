@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc10] - 2026-12-02
+
 ### Added
 
 - Copier's `forge=forgejo` profile renders exact-managed Forgejo Actions workflows for conformance,
