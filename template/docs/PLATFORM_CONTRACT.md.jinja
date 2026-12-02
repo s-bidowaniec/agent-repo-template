@@ -177,7 +177,7 @@ Identical results therefore give identical bytes in both languages.
 - **Code.** Code and docs contain no absolute personal paths, host names, account names or client names. Use placeholders such as `<DATA_DIR>` and configuration.
 - **Real data** (measurements, client projects, production outputs) stays outside git. It is reached through `<PREFIX>_DATA_DIR` or config.
   - Tests use small synthetic fixtures generated in a temporary directory.
-  - [`tools/check_no_data.py`](../tools/check_no_data.py) enforces this in CI.
+  - `repo-standard data` (the `just data` task) enforces this in CI.
   - Any external evidence a test relies on is described by a provenance record: anonymous id, SHA-256, owner, and how to obtain access.
 - **State, cache and temporary files.**
   - State goes to `$XDG_STATE_HOME/<tool>/`, cache to `$XDG_CACHE_HOME/<tool>/`, and temporary files to a tool-owned temporary directory that is removed on exit.

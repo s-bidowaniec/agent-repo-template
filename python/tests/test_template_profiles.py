@@ -93,3 +93,19 @@ def test_ci_pins_everything_to_full_shas(renderer: Callable[..., Path]) -> None:
 def test_every_profile_has_a_contract_test(renderer: Callable[..., Path], profile: str) -> None:
     out = renderer(profile=profile)
     assert list((out / "tests" / "contract").glob("test_*.py"))
+
+
+def test_adopt_existing_creates_no_seed_files(renderer: Callable[..., Path]) -> None:
+    out = renderer(profile="mixed", adopt_existing="true")
+    for seed in (
+        "crates",
+        "python",
+        "justfile",
+        "README.md",
+        "docs/adr",
+        "pyproject.toml",
+        "Cargo.toml",
+    ):
+        assert not (out / seed).exists(), seed
+    assert (out / ".editorconfig").is_file()
+    assert (out / ".repo-standard.toml").is_file()

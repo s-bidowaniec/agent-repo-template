@@ -15,6 +15,7 @@ from repo_standard.docs_check import check_tree
 from repo_standard.drift import check_version_sync
 from repo_standard.exceptions import is_waived, load_exceptions
 from repo_standard.findings import Finding
+from repo_standard.hygiene import check_hygiene
 from repo_standard.ratchet import apply_baseline, check_expansion
 from repo_standard.tasks import parse_ls_remote, sync_semantic_pins
 
@@ -226,3 +227,25 @@ def test_semantic_pins_follow_the_update(tmp_path: Path) -> None:
         "1.0.0rc2", "python", (), "3.12", "python/src", "public", "MIT", "DEMO", "", 120, "b", "e"
     )
     assert check_version_sync(tmp_path, synced, answers) == []
+
+
+def test_env_example_is_not_a_secret_file(tmp_path: Path) -> None:
+    _w(tmp_path, ".env.example", "KEY=\n")
+    _w(tmp_path, "sub/.env.production", "KEY=x\n")
+    rules = {(f.rule, f.path) for f in check_data(tmp_path, CFG)}
+    assert ("STD-030.secret-file", "sub/.env.production") in rules
+    assert ("STD-030.secret-file", ".env.example") not in rules
+
+
+def test_agent_noreply_trailers_are_allowed_but_other_addresses_are_not(tmp_path: Path) -> None:
+    _w(tmp_path, "a.md", "Co-Authored-By: Agent <noreply@vendor.example.com>\n")
+    assert check_data(tmp_path, CFG) == []
+    _w(tmp_path, "b.md", "contact person@corp.invalid\n")
+    assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.email"]
+
+
+def test_registered_language_fixture_is_exempt(tmp_path: Path) -> None:
+    _w(tmp_path, "src/unicode.py", "TEXT = 'zażółć gęślą jaźń'\n")
+    assert [f.rule for f in check_hygiene(tmp_path)] == ["STD-090.language"]
+    _w(tmp_path, ".standard/fixtures.toml", 'language_paths = ["src/unicode.py"]\n')
+    assert check_hygiene(tmp_path) == []

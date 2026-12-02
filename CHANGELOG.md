@@ -4,6 +4,24 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc6] - 2026-12-02
+
+### Added
+
+- Answer `adopt_existing`: no seed package, crate, justfile, README, ADR or planning files are created or recreated in an existing repository.
+- `.standard/fixtures.toml` key `language_paths` registers deliberate non-English fixtures for STD-090.
+
+### Changed
+
+- `docs/onboarding.md` is a seed file (it describes `just` tasks that adopters may not have yet).
+- Agent trailers such as `noreply@vendor` are allowed by STD-030.email; `.env.example` is not a secret file.
+- `scripts/setup_labels.py` has no inline `noqa`; `.standard/ruff.toml` carries a scoped per-file ignore.
+- README documents the list syntax for `capabilities`.
+
+### Fixed
+
+- The reusable Python workflow builds the wheel before the installed-wheel smoke test.
+
 ## [1.0.0rc5] - 2026-12-02
 
 ### Added

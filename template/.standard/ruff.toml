@@ -14,6 +14,9 @@ max-complexity = 10
 max-args = 6
 max-statements = 40
 
+[lint.per-file-ignores]
+"scripts/setup_labels.py" = ["S603", "S607"]  # fixed argv calls to the gh CLI
+
 [format]
 quote-style = "double"
 indent-style = "space"

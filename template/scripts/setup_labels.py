@@ -46,8 +46,8 @@ def load_catalog(path: Path = CATALOG) -> list[Label]:
 
 def existing_labels(repo: list[str]) -> set[str]:
     """Return names of labels already present in the repository."""
-    out = subprocess.run(  # noqa: S603
-        ["gh", "label", "list", *repo, "--limit", "500", "--json", "name"],  # noqa: S607
+    out = subprocess.run(
+        ["gh", "label", "list", *repo, "--limit", "500", "--json", "name"],
         capture_output=True,
         text=True,
         check=True,
@@ -76,7 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for cmd in commands:
         sys.stderr.write(("run: " if args.apply else "plan: ") + " ".join(cmd) + "\n")
         if args.apply:
-            subprocess.run(cmd, check=True)  # noqa: S603
+            subprocess.run(cmd, check=True)
     return 0
 
 

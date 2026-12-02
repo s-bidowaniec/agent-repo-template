@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
+import tomllib
 from pathlib import Path
 
 from repo_standard.findings import Finding
@@ -20,8 +22,19 @@ def _too_long(root: Path, rel: str) -> bool:
     return nonblank > WARN_LINES
 
 
-def _not_english(root: Path, rel: str) -> bool:
+def _language_exempt(root: Path) -> list[str]:
+    """Return globs of registered deliberate non-English fixtures (``.standard/fixtures.toml``)."""
+    reg = root / ".standard" / "fixtures.toml"
+    if not reg.is_file():
+        return []
+    data = tomllib.loads(reg.read_text(encoding="utf-8"))
+    return [str(p) for p in data.get("language_paths", [])]
+
+
+def _not_english(root: Path, rel: str, exempt: list[str]) -> bool:
     if not rel.endswith(LANG_SUFFIXES) or rel.startswith(LANG_SKIP):
+        return False
+    if any(fnmatch.fnmatch(rel, g) for g in exempt):
         return False
     return len(POLISH.findall(read_text(root, rel))) >= NOISE_THRESHOLD
 
@@ -29,6 +42,7 @@ def _not_english(root: Path, rel: str) -> bool:
 def check_hygiene(root: Path) -> list[Finding]:
     """Warn on large source files and on text that is probably not English."""
     findings: list[Finding] = []
+    exempt = _language_exempt(root)
     for rel in list_files(root):
         if rel.endswith((".py", ".rs")) and _too_long(root, rel):
             findings.append(
@@ -36,7 +50,7 @@ def check_hygiene(root: Path) -> list[Finding]:
                     "STD-090.file-size", rel, "more than 500 non-blank lines; consider splitting"
                 )
             )
-        if _not_english(root, rel):
+        if _not_english(root, rel, exempt):
             findings.append(
                 Finding(
                     "STD-090.language",

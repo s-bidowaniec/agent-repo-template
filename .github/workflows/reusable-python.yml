@@ -46,6 +46,7 @@ jobs:
       - run: uv run --locked mypy
       - run: uv run --locked pytest -m "not slow and not live and not real"
       - run: uv run --locked pytest ${{ inputs.test-path }} -m "not live and not real"
+      - run: uv run --locked repo-standard task build
       - run: uv run --locked repo-standard task smoke
       - run: uv run --locked repo-standard docs --root .
       - run: uv run --locked repo-standard data --root .

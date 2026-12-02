@@ -1,5 +1,5 @@
 # Copier template for repo-standard/1. Use with a pinned tag:
-#   uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc5 <template-url> <destination>
+#   uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc6 <template-url> <destination>
 # Template tasks and migrations are deliberately not used (no --trust needed).
 _min_copier_version: "9.14.1"
 _subdirectory: template
@@ -32,6 +32,23 @@ _exclude:
   - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-MIT@% endif %@"
   - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-APACHE@% endif %@"
   - "@% if license_profile != 'LicenseRef-Proprietary' %@/LICENSE@% endif %@"
+  - "@% if adopt_existing %@/crates@% endif %@"
+  - "@% if adopt_existing %@/python@% endif %@"
+  - "@% if adopt_existing %@/src@% endif %@"
+  - "@% if adopt_existing %@/tests/unit@% endif %@"
+  - "@% if adopt_existing %@/justfile@% endif %@"
+  - "@% if adopt_existing %@/docs/adr@% endif %@"
+  - "@% if adopt_existing %@/README.md@% endif %@"
+  - "@% if adopt_existing %@/CHANGELOG.md@% endif %@"
+  - "@% if adopt_existing %@/llms.txt@% endif %@"
+  - "@% if adopt_existing %@/docs/index.md@% endif %@"
+  - "@% if adopt_existing %@/docs/onboarding.md@% endif %@"
+  - "@% if adopt_existing %@/docs/glossary.md@% endif %@"
+  - "@% if adopt_existing %@/docs/claims.md@% endif %@"
+  - "@% if adopt_existing %@/planning@% endif %@"
+  - "@% if adopt_existing %@/LICENSE@% endif %@"
+  - "@% if adopt_existing %@/Cargo.toml@% endif %@"
+  - "@% if adopt_existing %@/pyproject.toml@% endif %@"
   - "@% if profile != 'assets' %@/schemas/style-pack.v1.schema.json@% endif %@"
 # Seed and semantic files are created once and then owned by the repository.
 # Exact files (see standard/manifest.toml) are refreshed by `copier update`.
@@ -48,6 +65,7 @@ _skip_if_exists:
   - .gitignore
   - .repo-standard.toml
   - docs/index.md
+  - docs/onboarding.md
   - docs/adr/**
   - docs/glossary.md
   - docs/claims.md
@@ -63,6 +81,10 @@ owner:
   type: str
   help: GitHub owner or organization
   default: s-bidowaniec
+adopt_existing:
+  type: bool
+  help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)
+  default: false
 project_slug:
   type: str
   help: Repository name (lowercase ASCII, hyphens)
@@ -134,7 +156,7 @@ standard_sha:
 standard_version:
   type: str
   help: Release tag of agent-repo-template that standard_sha belongs to
-  default: "1.0.0rc5"
+  default: "1.0.0rc6"
   validator: >-
     @% if not (standard_version | regex_search('^[0-9]+[.][0-9]+[.][0-9]+(rc[0-9]+)?$')) %@
     Use X.Y.Z or X.Y.ZrcN.

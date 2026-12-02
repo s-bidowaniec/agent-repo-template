@@ -8,11 +8,14 @@ registry of MCP and environment-variable prefixes.
 
 ```bash
 # New repository (pin a release tag; never "latest")
-uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc5 \
+uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc6 \
     https://github.com/s-bidowaniec/agent-repo-template.git ./my-repo
 # Required answers include standard_sha: the full commit SHA of that tag
-#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc5
+#   git ls-remote https://github.com/s-bidowaniec/agent-repo-template.git v1.0.0rc6
 ```
+
+Multiselect answers (`capabilities`) need list syntax: `-d 'capabilities=[mcp, windows]'`.
+Adopting an existing repository: add `-d adopt_existing=true` so that no seed package, crate, justfile, README or ADR is created (or recreated by `copier update`).
 
 Always copy from the URL, not from a local path: a local source path would be recorded in
 `.copier-answers.yml` and the conformance check rejects machine-local paths.
