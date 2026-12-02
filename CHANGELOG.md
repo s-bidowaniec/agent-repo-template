@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc12] - 2026-12-03
+
 ### Changed
 
 - Contract change to `platform-contract/1`: CLI envelopes and log records represent
