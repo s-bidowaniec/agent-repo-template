@@ -79,6 +79,7 @@ def run_check(
         root, cfg, repo or answers.get("project_slug") or root.resolve().name
     )
     found += hygiene.check_hygiene(root)
+    found += drift.check_version_sync(root, cfg, answers)
     if with_drift:
         found += drift.check_drift(root)
     found += ratchet.check_expansion(root, cfg.baseline_path, merge_base)

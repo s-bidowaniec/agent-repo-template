@@ -13,7 +13,7 @@ from typing import Any
 from copier import run_copy
 
 from repo_standard import __version__
-from repo_standard.config import load_answers
+from repo_standard.config import RepoConfig, load_answers
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
 
@@ -96,6 +96,37 @@ def check_drift(root: Path) -> list[Finding]:
                         detail=rel,
                     )
                 )
+    return findings
+
+
+def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
+    """Check that the version and the uv source pin match the Copier answers."""
+    findings: list[Finding] = []
+    if answers and cfg.standard_version != str(answers.get("standard_version", "")):
+        findings.append(
+            Finding(
+                "STD-001.version-mismatch",
+                ".repo-standard.toml",
+                "standard_version differs from .copier-answers.yml",
+                detail="version",
+            )
+        )
+    sha = str(answers.get("standard_sha", ""))
+    pyproject = root / "pyproject.toml"
+    if (
+        sha
+        and pyproject.is_file()
+        and "agent-repo-template" in pyproject.read_text(encoding="utf-8")
+        and sha not in pyproject.read_text(encoding="utf-8")
+    ):
+        findings.append(
+            Finding(
+                "STD-001.pin-mismatch",
+                "pyproject.toml",
+                "repo-standard source rev differs from standard_sha",
+                detail="rev",
+            )
+        )
     return findings
 
 

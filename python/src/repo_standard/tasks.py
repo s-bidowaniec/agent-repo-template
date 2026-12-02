@@ -122,6 +122,32 @@ def parse_ls_remote(output: str, wanted: str) -> str | None:
     return peeled or plain
 
 
+def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
+    """Rewrite the version and SHA pins in semantic files that Copier does not own; return changed paths."""
+    rules = {
+        ".repo-standard.toml": (
+            r'(?m)^standard_version = "[^"]*"',
+            f'standard_version = "{wanted}"',
+        ),
+        "AGENTS.md": (r"repo-standard/[0-9][0-9A-Za-z.]*", f"repo-standard/{wanted}"),
+        "pyproject.toml": (
+            r'(repo-standard = \{ git = "[^"]+", rev = ")[0-9a-f]{40}(" \})',
+            rf"\g<1>{sha}\g<2>",
+        ),
+    }
+    changed: list[str] = []
+    for rel, (pattern, replacement) in rules.items():
+        path = root / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new = re.sub(pattern, replacement, text)
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+            changed.append(rel)
+    return changed
+
+
 def task_standard_update(root: Path, wanted: str) -> int:
     """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'; refreshes the SHA pin."""
     if not VERSION.match(wanted):
@@ -163,7 +189,11 @@ def task_standard_update(root: Path, wanted: str) -> int:
         "-d",
         f"standard_version={wanted}",
     ]
-    return _run(argv, root)
+    code = _run(argv, root)
+    if code == 0:
+        for rel in sync_semantic_pins(root, wanted, sha):
+            sys.stdout.write(f"updated pin in {rel}; run `uv lock` and review the diff\n")
+    return code
 
 
 def task_wt_gc(root: Path) -> int:

@@ -4,6 +4,12 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc5] - 2026-12-02
+
+### Added
+
+- `just standard-update` also rewrites the version in `.repo-standard.toml` and `AGENTS.md` and the `repo-standard` source rev in `pyproject.toml`; conformance reports `STD-001.version-mismatch` and `STD-001.pin-mismatch` when they drift from `.copier-answers.yml`.
+
 ## [1.0.0rc4] - 2026-12-02
 
 ### Fixed

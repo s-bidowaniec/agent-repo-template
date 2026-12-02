@@ -12,11 +12,15 @@ from repo_standard.config import RepoConfig
 from repo_standard.data import check_data
 from repo_standard.dependencies import check_uv_sources, check_workflow_pins
 from repo_standard.docs_check import check_tree
+from repo_standard.drift import check_version_sync
 from repo_standard.exceptions import is_waived, load_exceptions
 from repo_standard.findings import Finding
 from repo_standard.ratchet import apply_baseline, check_expansion
-from repo_standard.tasks import parse_ls_remote
+from repo_standard.tasks import parse_ls_remote, sync_semantic_pins
 
+CFG_V1 = RepoConfig(
+    "1.0.0rc1", "python", (), "3.12", "python/src", "public", "MIT", "DEMO", "", 120, "b", "e"
+)
 CFG = RepoConfig(
     "1.0.0rc1",
     "python",
@@ -197,3 +201,28 @@ def test_ls_remote_prefers_the_peeled_commit() -> None:
     out = "aaa\trefs/tags/v1.0.0rc3\nbbb\trefs/tags/v1.0.0rc3^{}\nccc\trefs/tags/v1.0.0rc30\n"
     assert parse_ls_remote(out, "1.0.0rc3") == "bbb"
     assert parse_ls_remote(out, "9.9.9") is None
+
+
+def test_semantic_pins_follow_the_update(tmp_path: Path) -> None:
+    old, new = "a" * 40, "b" * 40
+    _w(tmp_path, ".repo-standard.toml", 'standard_version = "1.0.0rc1"\n')
+    _w(tmp_path, "AGENTS.md", "Standard: **repo-standard/1.0.0rc1**.\n")
+    _w(
+        tmp_path,
+        "pyproject.toml",
+        f'repo-standard = {{ git = "https://github.com/o/agent-repo-template.git", rev = "{old}" }}\n',
+    )
+    answers = {"standard_version": "1.0.0rc2", "standard_sha": new}
+    assert {f.rule for f in check_version_sync(tmp_path, CFG_V1, answers)} == {
+        "STD-001.version-mismatch",
+        "STD-001.pin-mismatch",
+    }
+    assert sorted(sync_semantic_pins(tmp_path, "1.0.0rc2", new)) == [
+        ".repo-standard.toml",
+        "AGENTS.md",
+        "pyproject.toml",
+    ]
+    synced = RepoConfig(
+        "1.0.0rc2", "python", (), "3.12", "python/src", "public", "MIT", "DEMO", "", 120, "b", "e"
+    )
+    assert check_version_sync(tmp_path, synced, answers) == []
