@@ -4,6 +4,24 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Changed
+
+- Contract change to `platform-contract/1`: CLI envelopes and log records represent
+  `duration_ms` as non-negative integer milliseconds. The checker emits whole milliseconds.
+- GitHub generates a separate managed `standard.yml` for conformance. Repositories carrying
+  a CI drift exception can preserve their `ci.yml` with the `repo_owned_ci` Copier answer.
+- `.standard/fixtures.toml` supports exact-path, per-rule STD-030 waivers. Legacy `paths`
+  entries waive only the data-file rule.
+
+### Fixed
+
+- The data scanner accepts the `git@` transport user in URLs and SCP-style remotes, and the
+  placeholder checker accepts a literal closing Copier variable delimiter.
+- The rendered toolchain pins pytest 9.0.3. Conformance verifies rendered Python toolchain pins
+  alongside dependency pins.
+- A first adoption can establish a baseline when the base commit has no Copier answers.
+- The Git attributes comment documents LF for PowerShell and CRLF for batch and CMD.
+
 ## [1.0.0rc11] - 2026-12-02
 
 ### Fixed

@@ -50,16 +50,29 @@ def check_workflow_pins(root: Path, expect_sha: str | None) -> list[Finding]:
 
 
 def check_tool_pins(root: Path) -> list[Finding]:
-    """Compare pins in pyproject with ``standard/toolchain.toml``."""
-    pyproject = root / "pyproject.toml"
-    if not pyproject.is_file():
-        return []
+    """Compare rendered Python toolchain and dependency pins with the standard."""
     toolchain = tomllib.loads(
         (standard_data() / "standard" / "toolchain.toml").read_text(encoding="utf-8")
     )
     pins = toolchain["python"]
-    text = pyproject.read_text(encoding="utf-8")
+    rendered = root / ".standard" / "toolchain.toml"
     findings: list[Finding] = []
+    if rendered.is_file():
+        declared = tomllib.loads(rendered.read_text(encoding="utf-8")).get("python", {})
+        findings.extend(
+            Finding(
+                "STD-020.toolchain-pin",
+                ".standard/toolchain.toml",
+                f"{tool} must match the standard pin {want}",
+                detail=tool,
+            )
+            for tool, want in pins.items()
+            if declared.get(tool) != want
+        )
+    pyproject = root / "pyproject.toml"
+    if not pyproject.is_file():
+        return findings
+    text = pyproject.read_text(encoding="utf-8")
     for tool in ("ruff", "mypy", "pytest", "pre-commit"):
         match = re.search(rf'"{re.escape(tool)}==([^"]+)"', text)
         if match is None:

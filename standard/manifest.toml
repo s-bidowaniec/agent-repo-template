@@ -5,7 +5,8 @@
 schema_version = "repo-standard-manifest/1"
 
 exact = [
-  ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml", ".github/workflows/review.yml",
+  ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml",
+  ".github/workflows/standard.yml", ".github/workflows/review.yml",
   ".forgejo/workflows/standard.yml", ".forgejo/workflows/quality.yml", ".forgejo/workflows/review.yml",
   ".forgejo/pull_request_template.md",
   ".github/pull_request_template.md", ".github/labels.yml", ".github/ISSUE_TEMPLATE/*",
@@ -22,6 +23,6 @@ semantic = [
 seed = [
   "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/onboarding.md", "docs/glossary.md", "docs/claims.md",
   "docs/adr/*", "planning/*", "tests/contract/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
-  ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml",
+  ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml", ".standard/fixtures.toml",
   "tools/check_docs.py", "tools/check_no_data.py",
 ]

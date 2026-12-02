@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ from helpers import ROOT, SHA, git, render
 from repo_standard.check import CheckOptions, run_check
 from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.data import check_data
+from repo_standard.dependencies import check_tool_pins
 from repo_standard.docs import check_agents, check_placeholders
 from repo_standard.drift import check_version_sync
 from repo_standard.review import evaluate_review_record
@@ -94,6 +96,60 @@ def test_ci_pins_everything_to_full_shas(renderer: Callable[..., Path]) -> None:
     for ref in re.findall(r"uses:\s*(\S+)", ci):
         assert re.search(r"@[0-9a-f]{40}$", ref), ref
     assert "quality / gate" in ci
+    assert "reusable-conformance.yml" not in ci
+
+
+def test_github_standard_calls_the_pinned_release(renderer: Callable[..., Path]) -> None:
+    out = renderer(forge="github")
+    workflow = yaml.load(
+        (out / ".github/workflows/standard.yml").read_text(),
+        Loader=yaml.BaseLoader,  # noqa: S506
+    )
+    assert workflow["name"] == "standard"
+    assert "pull_request" in workflow["on"]
+    assert workflow["on"]["push"]["branches"] == ["main"]
+    job = workflow["jobs"]["standard"]
+    assert job["uses"].endswith(f"/reusable-conformance.yml@{SHA}")
+    assert job["with"]["standard-sha"] == SHA
+
+
+def test_rendered_pytest_pins_agree_with_standard(renderer: Callable[..., Path]) -> None:
+    out = renderer()
+    (out / "uv.lock").touch()
+    assert check_tool_pins(out) == []
+    toolchain = out / ".standard/toolchain.toml"
+    pytest_pin = tomllib.loads(toolchain.read_text())["python"]["pytest"]
+    toolchain.write_text(
+        toolchain.read_text().replace(f'pytest = "{pytest_pin}"', 'pytest = "8.4.2"')
+    )
+    assert [(f.rule, f.detail) for f in check_tool_pins(out)] == [
+        ("STD-020.toolchain-pin", "pytest")
+    ]
+    pyproject = out / "pyproject.toml"
+    pyproject.write_text(pyproject.read_text().replace(f"pytest=={pytest_pin}", "pytest==8.4.2"))
+    assert {(f.rule, f.detail) for f in check_tool_pins(out)} == {
+        ("STD-020.toolchain-pin", "pytest"),
+        ("STD-020.tool-pin", "pytest"),
+    }
+
+
+def test_rendered_duration_schemas_use_integer_milliseconds(renderer: Callable[..., Path]) -> None:
+    schemas = renderer() / "schemas"
+    envelope = json.loads((schemas / "cli-envelope.v1.schema.json").read_text())
+    logs = json.loads((schemas / "log-record.v1.schema.json").read_text())
+    expected = {"type": "integer", "minimum": 0}
+    assert envelope["properties"]["meta"]["properties"]["duration_ms"] == expected
+    assert logs["properties"]["duration_ms"] == expected
+
+
+def test_rendered_line_endings_match_documentation(renderer: Callable[..., Path]) -> None:
+    out = renderer()
+    attributes = (out / ".gitattributes").read_text()
+    assert "LF, including PowerShell. Batch and CMD scripts use CRLF." in attributes
+    git(out, "init", "-q", "-b", "main")
+    assert git(
+        out, "check-attr", "eol", "--", "build.ps1", "build.bat", "build.cmd"
+    ).splitlines() == ["build.ps1: eol: lf", "build.bat: eol: crlf", "build.cmd: eol: crlf"]
 
 
 @pytest.mark.parametrize("forge", ["github", "forgejo"])
@@ -106,8 +162,11 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
     workflow_dir = out / f".{forge}/workflows"
     other_dir = ".github" if forge == "forgejo" else ".forgejo"
     assert not (out / other_dir / "workflows").exists()
-    workflow_names = {"standard.yml", "quality.yml"} if forge == "forgejo" else {"ci.yml"}
-    workflow_names.add("review.yml")
+    workflow_names = {
+        "standard.yml",
+        "review.yml",
+        "quality.yml" if forge == "forgejo" else "ci.yml",
+    }
     assert {p.name for p in workflow_dir.iterdir()} == workflow_names
 
     answers["_src_path"] = "https://github.com/example/agent-repo-template.git"
@@ -121,10 +180,11 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
     report = run_check(out)
     assert report.exit_code() == 0, report.as_dict()
 
-    review_path = workflow_dir / "review.yml"
-    review_path.write_text(review_path.read_text() + "\n# Local edit\n")
-    rel = review_path.relative_to(out).as_posix()
-    assert ("STD-001.drift", rel) in {(f.rule, f.path) for f in run_check(out).blocking}
+    for managed_name in ("standard.yml", "review.yml"):
+        managed = workflow_dir / managed_name
+        managed.write_text(managed.read_text() + "\n# Local edit\n")
+        rel = managed.relative_to(out).as_posix()
+        assert ("STD-001.drift", rel) in {(f.rule, f.path) for f in run_check(out).blocking}
 
     shutil.rmtree(workflow_dir)
     findings = run_check(out, CheckOptions(with_drift=False)).blocking

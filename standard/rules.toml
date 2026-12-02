@@ -19,7 +19,7 @@ all = ["AGENTS.md", "CLAUDE.md", "README.md", "CONTRIBUTING.md", "SECURITY.md", 
        "docs/PLATFORM_CONTRACT.md", "docs/NAMESPACES.md", "pyproject.toml"]
 rust = ["Cargo.toml", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml"]
 github = [".github/pull_request_template.md", ".github/workflows/ci.yml",
-          ".github/workflows/review.yml"]
+          ".github/workflows/standard.yml", ".github/workflows/review.yml"]
 forgejo = [".forgejo/pull_request_template.md", ".forgejo/workflows/standard.yml",
            ".forgejo/workflows/quality.yml", ".forgejo/workflows/review.yml"]
 
