@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -109,3 +111,19 @@ def test_adopt_existing_creates_no_seed_files(renderer: Callable[..., Path]) -> 
         assert not (out / seed).exists(), seed
     assert (out / ".editorconfig").is_file()
     assert (out / ".repo-standard.toml").is_file()
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_rendered_repo_passes_its_own_ruff_config(
+    renderer: Callable[..., Path], profile: str
+) -> None:
+    out = renderer(profile=profile)
+    for command in (["check", "."], ["format", "--check", "."]):
+        result = subprocess.run(
+            [sys.executable, "-m", "ruff", *command],
+            cwd=out,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr

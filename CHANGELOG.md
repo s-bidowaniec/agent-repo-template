@@ -4,6 +4,17 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc7] - 2026-12-02
+
+### Fixed
+
+- `scripts/setup_labels.py` carries inline `noqa` again: a per-file ignore in the shared `.standard/ruff.toml` is overridden by the repository's own `per-file-ignores`. A test now runs ruff on every rendered profile.
+- The seed package docstring ends with a period (D400 and D415 on rendered repositories).
+
+### Migration note
+
+Changing `adopt_existing` from false to true through `copier update` deletes seed files that earlier renders created. Adopt existing repositories with `adopt_existing=true` from the start, or transplant by hand.
+
 ## [1.0.0rc6] - 2026-12-02
 
 ### Added
