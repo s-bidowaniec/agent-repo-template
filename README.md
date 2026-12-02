@@ -16,6 +16,8 @@ uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc9 \
 
 Multiselect answers (`capabilities`) need list syntax: `-d 'capabilities=[mcp, windows]'`.
 Adopting an existing repository: add `-d adopt_existing=true` so that no seed package, crate, justfile, README or ADR is created (or recreated by `copier update`).
+For a Forgejo repository, also set `-d forge=forgejo` and follow the first-PR review procedure in
+[Forgejo adoption](docs/standard-ownership.md#forgejo-adoption).
 
 Always copy from the URL, not from a local path: a local source path would be recorded in
 `.copier-answers.yml` and the conformance check rejects machine-local paths.
@@ -23,9 +25,19 @@ Always copy from the URL, not from a local path: a local source path would be re
 Update an existing repository in a clean worktree:
 
 ```bash
-just standard-update 1.0.1      # runs: copier update --defaults --vcs-ref v1.0.1
+just standard-update 1.0.1
 uv run repo-standard check --root .
 ```
+
+Pass additional Copier answers as `-d KEY=VALUE` pairs. The update records the answers, synchronizes
+the repository's standard settings and refreshes `uv.lock`.
+
+```bash
+just standard-update 1.0.1 -d forge=forgejo -d forgejo_runner=self-hosted -d review_policy=model-record
+uv run repo-standard check --root .
+```
+
+For repositories with an older update recipe, see [Updating an existing repository](docs/standard-ownership.md#updating-an-existing-repository).
 
 ## What you get
 
@@ -33,8 +45,7 @@ uv run repo-standard check --root .
   docs, schemas, PR and issue forms, `.standard/ruff.toml`, `.standard/toolchain.toml`.
 - Semantic files you own but the checker validates: `pyproject.toml`, `Cargo.toml`, `justfile`, `AGENTS.md`.
 - Seed files created once: README, CHANGELOG, docs index, ADRs, planning tables, a minimal package.
-- CI that calls the reusable workflows here, pinned by full commit SHA, with the stable aggregate
-  statuses `standard / conformance`, `quality / gate` and `review / gate`.
+- CI pinned by full commit SHA, with required statuses documented in [Branch protection](docs/branch-protection.md).
 
 Profiles: `python`, `rust`, `mixed`, `assets`. Capabilities: `mcp`, `native`, `qgis`, `windows`.
 

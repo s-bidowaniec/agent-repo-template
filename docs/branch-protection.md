@@ -4,7 +4,7 @@ An administrator configures and verifies branch protection after the workflows r
 branch. Require PRs and linear history (squash merge), and disallow force pushes and branch
 deletions.
 
-Require these status checks:
+Require these status checks on GitHub:
 
 - `standard / conformance`
 - `quality / gate`
@@ -32,10 +32,9 @@ the independent review.
 
 ## Owner approval (opt-in)
 
-Set `review_policy = "owner-approval"` in Copier and in `.repo-standard.toml`. Existing
-repositories can select the policy with `copier update --data review_policy=owner-approval`
-and then update their repository-owned `.repo-standard.toml`. An omitted setting defaults to
-`model-record`.
+Set `review_policy=owner-approval` in Copier. Existing repositories can select it with
+`just standard-update VERSION -d review_policy=owner-approval`, which also updates
+`.repo-standard.toml`. An omitted setting defaults to `model-record`.
 
 - The gate reads maintainers from `CODEOWNERS` at the protected base commit. If the base
   has no owners configured, it uses the workflow's bootstrap maintainers.
@@ -54,5 +53,17 @@ review since GitHub loads the caller from the pull request.
 
 ## Forgejo profile
 
-Require the check contexts as reported by the instance. They may include the trigger event. The
-review workflow must be on the protected base branch for `pull_request_target` to use it.
+Require the following PR commit status contexts, including their event suffixes:
+
+- `standard / conformance (pull_request)`
+- `quality / gate (pull_request)`
+- `review / gate (pull_request_target)`
+
+Forgejo uses the workflow name, job name and event in the commit status context.
+The conformance and quality runs triggered by a push have separate `(push)` contexts.
+To verify the names on your instance, inspect `statuses[].context` from
+`GET /api/v1/repos/{owner}/{repo}/commits/{head_sha}/status` for a PR head.
+[Forgejo's commit status implementation](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/services/actions/commit_status.go).
+
+Apply the required contexts once the workflows reach the protected branch. For the first
+adoption PR, run the [local review gate](standard-ownership.md#forgejo-adoption) before merging.

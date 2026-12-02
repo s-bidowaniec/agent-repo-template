@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from helpers import git, render
+from helpers import ROOT, SHA, git, render
 from repo_standard.check import CheckOptions, run_check
 from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.data import check_data
@@ -112,7 +112,10 @@ def test_forge_workflows_are_required_and_exact(renderer: Callable[..., Path], f
 
     answers["_src_path"] = "https://github.com/example/agent-repo-template.git"
     (out / ".copier-answers.yml").write_text(yaml.safe_dump(answers))
-    (out / "uv.lock").touch()
+    (out / "uv.lock").write_text(
+        'version = 1\n[[package]]\nname = "repo-standard"\n'
+        f'source = {{ git = "{answers["_src_path"]}?rev={SHA}#{SHA}" }}\n'
+    )
     git(out, "init", "-q", "-b", "main")
     git(out, "add", "-A")
     report = run_check(out)
@@ -138,6 +141,7 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
     expected_runner = runner_label or "self-hosted"
     assert load_answers(out)["forgejo_runner"] == expected_runner
     workflows = out / ".forgejo/workflows"
+    protection = (ROOT / "docs/branch-protection.md").read_text()
     for name, job_id in (("standard", "conformance"), ("quality", "gate"), ("review", "gate")):
         # BaseLoader keeps the Actions key `on` as a string and constructs only plain data.
         workflow = yaml.load(
@@ -148,6 +152,9 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
         job = workflow["jobs"][job_id]
         assert job["name"] == job_id
         assert job["runs-on"] == expected_runner
+        pr_event = "pull_request_target" if name == "review" else "pull_request"
+        assert pr_event in workflow["on"]
+        assert f"`{workflow['name']} / {job['name']} ({pr_event})`" in protection
         script = "\n".join(step["run"] for step in job["steps"])
         if name == "review":
             events = workflow["on"]["pull_request_target"]["types"]

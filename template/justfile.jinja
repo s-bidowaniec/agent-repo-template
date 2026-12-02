@@ -103,9 +103,10 @@ smoke:
 conformance:
     uv run --locked repo-standard check --root . --format json --baseline .standard/baseline.json
 
-# Pinned Copier update entry; refuses a dirty tree. Usage: just standard-update VERSION
-standard-update VERSION:
-    uv run --locked repo-standard task standard-update {{VERSION}}
+# Update to an immutable release and optionally pass -d KEY=VALUE answers to Copier.
+[positional-arguments]
+standard-update VERSION *answers:
+    uvx --no-config --from "git+https://github.com/@{ owner }@/agent-repo-template.git@v$1" repo-standard task standard-update -- "$@"
 
 run *args:
     uv run --locked repo-standard task run -- {{args}}

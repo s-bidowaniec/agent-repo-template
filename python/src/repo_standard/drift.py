@@ -5,15 +5,24 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import re
 import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from copier import run_copy
 
 from repo_standard import __version__
-from repo_standard.config import DEFAULT_REVIEW_POLICY, RepoConfig, load_answers
+from repo_standard.config import (
+    AGENTS_VERSION,
+    DEFAULT_FORGE,
+    DEFAULT_REVIEW_POLICY,
+    VERSION_PATTERN,
+    RepoConfig,
+    load_answers,
+)
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
 
@@ -101,51 +110,94 @@ def check_drift(root: Path) -> list[Finding]:
 
 def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
     """Check that the forge, review policy, version and source pin match the Copier answers."""
+    if not answers:
+        return []
+    wanted = str(answers.get("standard_version", ""))
     findings: list[Finding] = []
-    if answers and cfg.forge != answers.get("forge", "github"):
+    fields = (
+        ("forge", "forge", cfg.forge, answers.get("forge", DEFAULT_FORGE)),
+        (
+            "review-policy",
+            "review_policy",
+            cfg.review_policy,
+            answers.get("review_policy", DEFAULT_REVIEW_POLICY),
+        ),
+        ("version", "standard_version", cfg.standard_version, wanted),
+    )
+    for rule, field, actual, expected in fields:
+        if actual != expected:
+            findings.append(
+                _stale_pin(rule, ".repo-standard.toml", f"{field} differs from .copier-answers.yml")
+            )
+    tag = str(answers.get("_commit", ""))
+    if re.fullmatch(rf"v{VERSION_PATTERN}", tag) and tag != f"v{wanted}":
         findings.append(
-            Finding(
-                "STD-001.forge-mismatch",
-                ".repo-standard.toml",
-                "forge differs from .copier-answers.yml",
-                detail="forge",
+            _stale_pin(
+                "release", ".copier-answers.yml", "Copier release tag differs from standard_version"
             )
         )
-    if answers and cfg.review_policy != answers.get("review_policy", DEFAULT_REVIEW_POLICY):
-        findings.append(
-            Finding(
-                "STD-001.review-policy-mismatch",
-                ".repo-standard.toml",
-                "review_policy differs from .copier-answers.yml",
-                detail="review_policy",
-            )
-        )
-    if answers and cfg.standard_version != str(answers.get("standard_version", "")):
-        findings.append(
-            Finding(
-                "STD-001.version-mismatch",
-                ".repo-standard.toml",
-                "standard_version differs from .copier-answers.yml",
-                detail="version",
-            )
-        )
-    sha = str(answers.get("standard_sha", ""))
-    pyproject = root / "pyproject.toml"
+    agents = root / "AGENTS.md"
     if (
-        sha
-        and pyproject.is_file()
-        and "agent-repo-template" in pyproject.read_text(encoding="utf-8")
-        and sha not in pyproject.read_text(encoding="utf-8")
+        wanted
+        and agents.is_file()
+        and any(pin != wanted for pin in AGENTS_VERSION.findall(agents.read_text(encoding="utf-8")))
     ):
         findings.append(
-            Finding(
-                "STD-001.pin-mismatch",
-                "pyproject.toml",
-                "repo-standard source rev differs from standard_sha",
-                detail="rev",
+            _stale_pin(
+                "agents-version", "AGENTS.md", "repo-standard version differs from the answers"
+            )
+        )
+    return findings + _check_uv_pins(root, str(answers.get("standard_sha", "")))
+
+
+def _stale_pin(rule: str, path: str, message: str) -> Finding:
+    details = {"review-policy": "review_policy", "pin": "rev"}
+    return Finding(
+        f"STD-001.{rule}-mismatch",
+        path,
+        f"{message}. Use `just standard-update VERSION`.",
+        detail=details.get(rule, rule),
+    )
+
+
+def _check_uv_pins(root: Path, sha: str) -> list[Finding]:
+    pyproject = root / "pyproject.toml"
+    if not sha or not pyproject.is_file():
+        return []
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    source = data.get("tool", {}).get("uv", {}).get("sources", {}).get("repo-standard")
+    if not isinstance(source, dict) or "git" not in source:
+        return []
+    findings = []
+    if source.get("rev") != sha:
+        findings.append(
+            _stale_pin(
+                "pin", "pyproject.toml", "repo-standard source rev differs from standard_sha"
+            )
+        )
+    lock = root / "uv.lock"
+    if lock.is_file() and not _lock_matches(lock, sha):
+        findings.append(
+            _stale_pin(
+                "lock-pin", "uv.lock", "locked repo-standard revision differs from standard_sha"
             )
         )
     return findings
+
+
+def _lock_matches(lock: Path, sha: str) -> bool:
+    try:
+        packages = tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])
+        sources = [
+            urlsplit(package.get("source", {}).get("git", ""))
+            for package in packages
+            if package.get("name") == "repo-standard"
+        ]
+    except (ValueError, AttributeError):
+        return False
+    return bool(sources) and all(
+        url.fragment == sha and parse_qs(url.query).get("rev") == [sha] for url in sources
+    )
 
 
 def build_lock(root: Path, answers: dict[str, Any]) -> dict[str, Any]:

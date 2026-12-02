@@ -22,7 +22,12 @@ def git(cwd: Path, *args: str) -> str:
 
 def render(src: Path, dest: Path, **answers: str) -> Path:
     """Render the template with defaults plus overrides."""
-    data = {"project_slug": "demo-tool", "description": "Demo tool for tests", "standard_sha": SHA}
+    data = {
+        "project_slug": "demo-tool",
+        "description": "Demo tool for tests",
+        "standard_version": "1.0.0rc1",
+        "standard_sha": SHA,
+    }
     data.update(answers)
     run_copy(str(src), dest, data=data, defaults=True, overwrite=True, quiet=True, vcs_ref="HEAD")
     return dest

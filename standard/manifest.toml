@@ -13,7 +13,7 @@ exact = [
   "SECURITY.md", "CODE_OF_CONDUCT.md", "docs/coding-style.md", "docs/PLATFORM_CONTRACT.md",
   "docs/NAMESPACES.md", "docs/tdd.md", "docs/definition-of-ready.md", "docs/github-governance.md",
   "schemas/cli-envelope.v1.schema.json", "schemas/error-codes.v1.json",
-  "schemas/log-record.v1.schema.json", "tools/check_docs.py", "tools/check_no_data.py",
+  "schemas/log-record.v1.schema.json",
   "scripts/setup_labels.py", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml",
 ]
 semantic = [
@@ -23,4 +23,5 @@ seed = [
   "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/onboarding.md", "docs/glossary.md", "docs/claims.md",
   "docs/adr/*", "planning/*", "tests/contract/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
   ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml",
+  "tools/check_docs.py", "tools/check_no_data.py",
 ]
