@@ -39,6 +39,76 @@ def test_update_preserves_seed_and_refreshes_exact(tmp_path: Path) -> None:
     assert not list(dst.rglob("*.rej"))
 
 
+def _commit_rc11_workflow_layout(source: Path, ci_rel: str, standard_rel: str) -> str:
+    standard, ci = source / standard_rel, source / ci_rel
+    rc11_job = standard.read_text().split("jobs:\n")[1]
+    ci.write_text(
+        ci.read_text()
+        .replace("jobs:\n", f"jobs:\n{rc11_job}")
+        .replace("needs: [gitleaks", "needs: [standard, gitleaks")
+    )
+    git(source, "rm", standard_rel)
+    git(source, "commit", "-qam", "rc11 workflow layout")
+    git(source, "tag", "v1.0.0rc11")
+    return git(source, "rev-parse", "HEAD").strip()
+
+
+@pytest.mark.parametrize("owned_ci", [False, True])
+def test_github_update_moves_conformance_to_managed_workflow(
+    tmp_path: Path, owned_ci: bool
+) -> None:
+    source = make_template(tmp_path / "tpl")
+    ci_rel = "template/.github/workflows/ci.yml.jinja"
+    standard_rel = "template/.github/workflows/standard.yml.jinja"
+    old_sha = _commit_rc11_workflow_layout(source, ci_rel, standard_rel)
+    dst = render(source, tmp_path / "proj", standard_version="1.0.0rc11", standard_sha=old_sha)
+    workflows = dst / ".github/workflows"
+    custom_ci = "name: custom\non: push\njobs: {}\n"
+    if owned_ci:
+        (workflows / "ci.yml").write_text(custom_ci)
+        # Preserve the local workflow at a different path before installing the managed caller.
+        (workflows / "standard.yml").write_text("name: local workflow\non: push\njobs: {}\n")
+    git(dst, "init", "-q", "-b", "main")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "rc11 adoption")
+    if owned_ci:
+        git(dst, "mv", ".github/workflows/standard.yml", ".github/workflows/local.yml")
+        git(dst, "commit", "-qm", "move repository-owned workflow")
+
+    git(source, "restore", "--source=v1.0.0rc1", "--staged", "--worktree", ci_rel, standard_rel)
+    git(source, "commit", "-qm", "separate conformance workflow")
+    git(source, "tag", "v1.0.0rc12")
+    answers = {"repo_owned_ci": owned_ci}
+    for version in ("1.0.0rc12", "1.0.0rc13"):
+        if version.endswith("13"):
+            git(source, "commit", "--allow-empty", "-qm", "subsequent release")
+            git(source, "tag", f"v{version}")
+        sha = git(source, "rev-parse", "HEAD").strip()
+        run_update(
+            dst,
+            vcs_ref=f"v{version}",
+            data={**answers, "standard_version": version, "standard_sha": sha},
+            defaults=True,
+            overwrite=True,
+            quiet=True,
+        )
+        answers = {}  # Later updates use the recorded ownership answer.
+        assert load_answers(dst)["repo_owned_ci"] is owned_ci
+        managed = (workflows / "standard.yml").read_text()
+        assert f"reusable-conformance.yml@{sha}" in managed
+        assert f"standard-sha: {sha}" in managed
+        assert not list(dst.rglob("*.rej"))
+        ci_text = (workflows / "ci.yml").read_text()
+        if owned_ci:
+            assert ci_text == custom_ci
+            assert "name: local workflow" in (workflows / "local.yml").read_text()
+        else:
+            assert "reusable-conformance.yml" not in ci_text
+        assert "<<<<<<<" not in ci_text + managed
+        git(dst, "add", "-A")
+        git(dst, "commit", "-qm", f"adopt {version}")
+
+
 def test_drift_is_detected_in_exact_files(template_src: Path, tmp_path: Path) -> None:
     dst = render(template_src, tmp_path / "proj", profile="python")
     assert check_drift(dst) == []

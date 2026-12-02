@@ -13,12 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  standard:
-    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-conformance.yml@@{ standard_sha }@ # v@{ standard_version }@
-    with:
-      standard-sha: @{ standard_sha }@
-    permissions:
-      contents: read
 @% if profile != 'rust' %@
 
   python:
@@ -55,7 +49,7 @@ jobs:
   quality:
     name: quality / gate
     if: always()
-    needs: [standard, gitleaks@% if profile != 'rust' %@, python@% endif %@@% if profile in ['rust', 'mixed'] %@, rust@% endif %@]
+    needs: [gitleaks@% if profile != 'rust' %@, python@% endif %@@% if profile in ['rust', 'mixed'] %@, rust@% endif %@]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every required job succeeded

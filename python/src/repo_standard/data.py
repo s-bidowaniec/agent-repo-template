@@ -57,7 +57,9 @@ EMAIL = re.compile(
     r"(?<![\w.+-])(?!no-?reply@)[\w.+-]+@(?!users\.noreply\.github\.com)(?:[\w-]+\.)+[a-z]{2,}",
     re.I,
 )
+GIT_SCP_PATH = re.compile(r":[\w~./-]")
 TEXT_SUFFIXES = {
+    ".csv",
     ".py",
     ".rs",
     ".md",
@@ -72,16 +74,26 @@ TEXT_SUFFIXES = {
 }
 # Documentation placeholders that look like paths or e-mails by construction.
 EMAIL_ALLOWED_DOMAINS = ("example.com", "example.org", "example.net")
-SCAN_EXEMPT = ("docs/NAMESPACES.md", "python/tests/", "tests/fixtures/")
+SCAN_EXEMPT = ("docs/NAMESPACES.md", "python/tests/")
+FIXTURE_REGISTRY = ".standard/fixtures.toml"
 
 
-def _fixture_paths(root: Path) -> set[str]:
-    """Return paths registered as exact-byte or provenance fixtures."""
-    reg = root / ".standard" / "fixtures.toml"
-    if not reg.is_file():
-        return set()
-    data = tomllib.loads(reg.read_text(encoding="utf-8"))
-    return {str(p) for p in data.get("paths", [])}
+def _fixture_rules(root: Path, *, staged: bool) -> dict[str, set[str]]:
+    """Load exact-path waivers from the same Git view as the files being scanned."""
+    reg = root / FIXTURE_REGISTRY
+    if staged:
+        run = subprocess.run(
+            ["git", "show", f":{FIXTURE_REGISTRY}"], cwd=root, capture_output=True, check=False
+        )
+        text = run.stdout.decode("utf-8") if run.returncode == 0 else ""
+    else:
+        text = reg.read_text(encoding="utf-8") if reg.is_file() else ""
+    data = tomllib.loads(text)
+    rules = {path: {"STD-030.data-file"} for path in data.get("paths", [])}
+    for path, codes in data.get("rules_by_path", {}).items():
+        if isinstance(codes, list):
+            rules.setdefault(path, set()).update(code for code in codes if isinstance(code, str))
+    return rules
 
 
 def staged_files(root: Path) -> dict[str, bytes]:
@@ -104,17 +116,22 @@ def staged_files(root: Path) -> dict[str, bytes]:
     return out
 
 
-def _classify(rel: str, size: int) -> Finding | None:
+def _classify(rel: str, size: int) -> list[Finding]:
+    findings: list[Finding] = []
     suffix = Path(rel).suffix.lower()
     if SECRET_NAMES.search(rel):
-        return Finding("STD-030.secret-file", rel, "looks like a secret or credentials file")
+        findings.append(
+            Finding("STD-030.secret-file", rel, "looks like a secret or credentials file")
+        )
     if suffix in DATA_SUFFIXES:
-        return Finding(
-            "STD-030.data-file", rel, f"data file type {suffix}; keep real data outside git"
+        findings.append(
+            Finding(
+                "STD-030.data-file", rel, f"data file type {suffix}; keep real data outside git"
+            )
         )
     if size > MAX_BYTES and Path(rel).name not in ("uv.lock", "Cargo.lock"):
-        return Finding("STD-030.large-file", rel, f"larger than {MAX_BYTES} bytes")
-    return None
+        findings.append(Finding("STD-030.large-file", rel, f"larger than {MAX_BYTES} bytes"))
+    return findings
 
 
 def _scan_text(rel: str, text: str) -> list[Finding]:
@@ -126,7 +143,12 @@ def _scan_text(rel: str, text: str) -> list[Finding]:
             )
         )
     for match in EMAIL.finditer(text):
-        domain = match.group(0).rsplit("@", 1)[1].lower()
+        user, domain = match.group(0).lower().rsplit("@", 1)
+        if user == "git" and (
+            text[max(0, match.start() - 3) : match.start()] == "://"
+            or GIT_SCP_PATH.match(text, match.end())
+        ):
+            continue
         if not domain.endswith(EMAIL_ALLOWED_DOMAINS):
             found.append(
                 Finding(
@@ -143,23 +165,23 @@ def _scan_text(rel: str, text: str) -> list[Finding]:
 def check_data(root: Path, cfg: RepoConfig | None, *, staged: bool = False) -> list[Finding]:
     """Return STD-030 findings for ``root`` (or for the staged index bytes)."""
     findings: list[Finding] = []
-    registered = _fixture_paths(root)
+    registered = _fixture_rules(root, staged=staged)
     files: dict[str, bytes | None] = (
         dict(staged_files(root)) if staged else dict.fromkeys(list_files(root))
     )
     for rel, blob in files.items():
-        if rel in registered:
-            continue
         size = len(blob) if blob is not None else (root / rel).stat().st_size
-        if (hit := _classify(rel, size)) is not None:
-            findings.append(hit)
-        if Path(rel).suffix.lower() in TEXT_SUFFIXES and not rel.startswith(SCAN_EXEMPT):
+        hits = _classify(rel, size)
+        if Path(rel).suffix.lower() in TEXT_SUFFIXES and (
+            rel in registered or not rel.startswith(SCAN_EXEMPT)
+        ):
             data = blob if blob is not None else (root / rel).read_bytes()
-            findings.extend(_scan_text(rel, data.decode("utf-8", "replace")))
+            hits.extend(_scan_text(rel, data.decode("utf-8", "replace")))
+        findings.extend(hits)
     if cfg is not None and cfg.visibility == "public":
         findings.extend(
             Finding("STD-030.private-asset", rel, "private asset path in a public repository")
             for rel in files
             if rel.startswith(("packs/", "private/"))
         )
-    return findings
+    return [hit for hit in findings if hit.rule not in registered.get(hit.path, ())]

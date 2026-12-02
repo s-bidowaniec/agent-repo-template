@@ -6,13 +6,18 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from helpers import git
 from repo_standard import names, review
 from repo_standard.check import CheckOptions, run_check
+from repo_standard.cli import main
 from repo_standard.config import RepoConfig
-from repo_standard.data import check_data
+from repo_standard.data import MAX_BYTES, check_data
 from repo_standard.dependencies import check_uv_sources, check_workflow_pins
+from repo_standard.docs import check_placeholders
 from repo_standard.docs_check import check_tree
 from repo_standard.drift import check_version_sync
 from repo_standard.exceptions import is_waived, load_exceptions
@@ -82,6 +87,7 @@ def test_baseline_hides_old_but_not_new_findings() -> None:
 
 def test_baseline_expansion_is_detected(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q", "-b", "main")
+    _w(tmp_path, ".copier-answers.yml", "{}\n")
     _w(tmp_path, "b.json", json.dumps({"findings": [{"fingerprint": "aa"}]}))
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-qm", "one")
@@ -92,6 +98,33 @@ def test_baseline_expansion_is_detected(tmp_path: Path) -> None:
     assert [f.rule for f in check_expansion(tmp_path, "b.json", base)] == [
         "STD-020.baseline-expanded"
     ]
+
+
+def test_baseline_can_be_established_only_on_first_adoption(tmp_path: Path) -> None:
+    rel = ".standard/baseline.json"
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "--allow-empty", "-qm", "before adoption")
+    first_base = git(tmp_path, "rev-parse", "HEAD").strip()
+    _w(tmp_path, ".copier-answers.yml", "{}\n")
+    git(tmp_path, "add", ".copier-answers.yml")
+    git(tmp_path, "commit", "-qm", "adopt without baseline")
+    _w(tmp_path, rel, json.dumps({"findings": [{"fingerprint": "new"}]}))
+    assert check_expansion(tmp_path, rel, first_base) == []
+    assert [f.rule for f in check_expansion(tmp_path, rel, "HEAD")] == ["STD-020.baseline-expanded"]
+    assert [f.rule for f in check_expansion(tmp_path, rel, "missing-ref")] == [
+        "STD-020.baseline-lookup"
+    ]
+
+
+def test_check_json_emits_integer_milliseconds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    times = iter((1.0, 1.0, 1.0125))
+    monkeypatch.setattr("repo_standard.cli.time", SimpleNamespace(monotonic=lambda: next(times)))
+    assert main(["check", "--root", str(tmp_path), "--no-drift"]) == 4
+    duration = json.loads(capsys.readouterr().out)["meta"]["duration_ms"]
+    assert type(duration) is int
+    assert duration == 12
 
 
 def test_exceptions_expire_and_reject_blanket_paths(tmp_path: Path) -> None:
@@ -309,6 +342,76 @@ def test_agent_noreply_trailers_are_allowed_but_other_addresses_are_not(tmp_path
     assert check_data(tmp_path, CFG) == []
     _w(tmp_path, "b.md", "contact person@corp.invalid\n")
     assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.email"]
+
+
+@pytest.mark.parametrize(
+    "remote",
+    [
+        "ssh://git@forge.invalid/owner/repo.git",
+        "git@forge.invalid:owner/repo.git",
+        "git+ssh://git@forge.invalid:2222/owner/repo.git",
+        "https://git@forge.invalid",
+    ],
+)
+def test_git_transport_user_does_not_match_email(tmp_path: Path, remote: str) -> None:
+    _w(tmp_path, "notes.md", remote)
+    assert check_data(tmp_path, CFG) == []
+    _w(tmp_path, "notes.md", f"{remote}\nContact git@forge.invalid: help\n")
+    assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.email"]
+
+
+def test_plain_closing_delimiter_is_not_a_placeholder(tmp_path: Path) -> None:
+    _w(tmp_path, "snippet.yml", 'value: "literal }@"\n')
+    assert check_placeholders(tmp_path) == []
+    for token in ("@{ project_slug }@", "@% if profile %@", "<PROJECT>", "TODO(owner)"):
+        _w(tmp_path, "snippet.yml", f'value: "{token}"\n')
+        assert [f.rule for f in check_placeholders(tmp_path)] == ["STD-010.placeholder"]
+
+
+def test_fixture_waivers_are_exact_paths_and_rule_ids(tmp_path: Path) -> None:
+    sample = "tests/fixtures/sample.txt"
+    sibling = "tests/fixtures/other.txt"
+    contents = "/home/someone/sample and person@corp.invalid"
+    _w(tmp_path, sample, contents)
+    _w(tmp_path, sibling, contents)
+    _w(tmp_path, "large.csv", "person@corp.invalid\n" + "x" * MAX_BYTES)
+    _w(tmp_path, "private/sample.txt", "synthetic")
+    registry = (
+        'paths = ["large.csv", "private/sample.txt"]\n[rules_by_path]\n'
+        f'"{sample}" = ["STD-030.local-path"]\n'
+        '"tests/fixtures/*.txt" = ["STD-030.email"]\n'
+    )
+    _w(tmp_path, ".standard/fixtures.toml", registry)
+    assert {(f.path, f.rule) for f in check_data(tmp_path, CFG)} == {
+        (sample, "STD-030.email"),
+        (sibling, "STD-030.local-path"),
+        (sibling, "STD-030.email"),
+        ("large.csv", "STD-030.large-file"),
+        ("large.csv", "STD-030.email"),
+        ("private/sample.txt", "STD-030.private-asset"),
+    }
+    _w(
+        tmp_path,
+        ".standard/fixtures.toml",
+        registry.replace('["STD-030.local-path"]', '["STD-030.local-path", "STD-030.email"]'),
+    )
+    assert all(f.path != sample for f in check_data(tmp_path, CFG))
+
+
+def test_staged_fixtures_use_the_index_registry(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    _w(tmp_path, "sample.csv", "id\n1\n")
+    git(tmp_path, "add", "sample.csv")
+    _w(
+        tmp_path,
+        ".standard/fixtures.toml",
+        '[rules_by_path]\n"sample.csv" = ["STD-030.data-file"]\n',
+    )
+    assert check_data(tmp_path, CFG) == []
+    assert [f.rule for f in check_data(tmp_path, CFG, staged=True)] == ["STD-030.data-file"]
+    git(tmp_path, "add", ".standard/fixtures.toml")
+    (tmp_path / ".standard/fixtures.toml").unlink()
+    assert check_data(tmp_path, CFG, staged=True) == []
 
 
 def test_registered_language_fixture_is_exempt(tmp_path: Path) -> None:

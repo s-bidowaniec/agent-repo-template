@@ -12,7 +12,7 @@ from repo_standard.docs_check import check_tree
 from repo_standard.findings import Finding
 from repo_standard.repo_files import list_files, read_text
 
-PLACEHOLDER = re.compile(r"(<PROJECT>|<OWNER>|TODO\(owner\)|@\{|\}@|@%|%@)")
+PLACEHOLDER = re.compile(r"(<PROJECT>|<OWNER>|TODO\(owner\)|@\{|@%|%@)")
 HEADING = re.compile(r"^##\s+(.*?)\s*$", re.M)
 
 

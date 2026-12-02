@@ -36,7 +36,7 @@ def _envelope(
     ok: bool, data: dict[str, object] | None, code: str, message: str, start: float
 ) -> str:
     error = None if ok else {"code": code, "message": message, "retryable": False, "hint": ""}
-    meta = {"duration_ms": round((time.monotonic() - start) * 1000, 3), "truncated": False}
+    meta = {"duration_ms": int((time.monotonic() - start) * 1000), "truncated": False}
     return json.dumps({"ok": ok, "data": data, "error": error, "meta": meta}, sort_keys=True)
 
 

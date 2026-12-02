@@ -33,6 +33,40 @@ render; semantic files are checked for required settings; seed files belong to t
 `adopted` (conforming), `adopting` (baseline plus expiring exceptions), `legacy` (frozen, named
 exceptions), `archived`. Repositories not in the private inventory are reported, not changed.
 
+## Fixture registry
+
+Use the optional repository-owned `.standard/fixtures.toml` for synthetic fixtures that
+deliberately trigger a scanner rule. Register the exact repository-relative path with forward
+slashes and list the full STD-030 rule IDs to waive for that file.
+
+```toml
+language_paths = ["tests/samples/localized-*.txt"]
+
+[rules_by_path]
+"tests/fixtures/sample.csv" = ["STD-030.data-file"]
+"tests/fixtures/path-example.txt" = ["STD-030.local-path"]
+```
+
+Every other STD-030 rule still applies. The staged scan reads the registry from the Git
+index. The legacy top-level `paths` array waives only `STD-030.data-file` for the
+listed exact paths. `language_paths` accepts globs and applies only to
+`STD-090.language`. Use the registry for deliberate synthetic fixtures and keep real data,
+credentials and private values out of the repository. Gitleaks runs independently.
+
+## GitHub adoption
+
+GitHub conformance lives in the exact-managed `.github/workflows/standard.yml`. If an existing
+repository owns a file at that path, move any custom jobs to a differently named workflow and
+commit the removal of the original file before running Copier. Copier then installs the managed
+workflow and keeps its reusable-workflow pin current through subsequent updates.
+
+If a repository keeps its own `.github/workflows/ci.yml` under an `STD-001.drift` exception,
+pass `-d repo_owned_ci=true` on adoption or run
+`just standard-update VERSION -d repo_owned_ci=true` on the first update with this option.
+Copier remembers the answer and preserves the existing file. Keep its reusable-workflow pins
+current and remove any duplicate conformance job and corresponding `needs` entry from the
+custom CI. The managed `standard.yml` supplies the `standard / conformance` required check.
+
 ## Forgejo adoption
 
 Set `forge=forgejo` in Copier for a private Forgejo repository. The public standard still comes

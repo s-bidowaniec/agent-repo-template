@@ -79,6 +79,8 @@ _skip_if_exists:
   - .standard/baseline.json
   - .standard/exceptions.toml
   - .github/CODEOWNERS
+  # A repository that keeps its own CI must also carry a conformance exception for drift.
+  - "@% if repo_owned_ci %@/.github/workflows/ci.yml@% endif %@"
   - tools/check_docs.py
   - tools/check_no_data.py
 
@@ -113,6 +115,11 @@ forgejo_runner:
 adopt_existing:
   type: bool
   help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)
+  default: false
+repo_owned_ci:
+  type: bool
+  when: "@{ forge == 'github' }@"
+  help: Preserve an existing GitHub ci.yml covered by a managed-file drift exception
   default: false
 project_slug:
   type: str

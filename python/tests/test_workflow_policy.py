@@ -47,7 +47,8 @@ def test_caller_exposes_stable_aggregate_names() -> None:
     text = (ROOT / "template/.github/workflows/ci.yml.jinja").read_text()
     assert "name: quality / gate" in text
     assert "if: always()" in text
-    assert re.search(r"^  standard:\n", text, re.M)
+    standard = (ROOT / "template/.github/workflows/standard.yml.jinja").read_text()
+    assert re.search(r"^  standard:\n", standard, re.M)
     assert not re.search(r"^  review:\n", text, re.M)  # the review gate lives in review.yml
     review = (ROOT / "template/.github/workflows/review.yml.jinja").read_text()
     assert "pull_request_review:" in review

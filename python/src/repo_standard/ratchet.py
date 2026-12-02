@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import Literal
 
 from repo_standard.findings import UNWAIVABLE, Finding
 
@@ -30,27 +31,39 @@ def apply_baseline(findings: list[Finding], baseline: set[str]) -> tuple[list[Fi
     return new, suppressed
 
 
-def baseline_at(root: Path, rel: str, ref: str) -> set[str] | None:
-    """Return baseline fingerprints at ``ref``: empty when the file is absent there, None on lookup failure."""
-    resolved = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+def baseline_at(root: Path, rel: str, ref: str) -> set[str] | Literal["unadopted"] | None:
+    """Return fingerprints, an unadopted base marker, or None on lookup failure."""
+    tree = subprocess.run(
+        [
+            "git",
+            "--literal-pathspecs",
+            "ls-tree",
+            "--name-only",
+            "-z",
+            f"{ref}^{{commit}}",
+            "--",
+            ".copier-answers.yml",
+            rel,
+        ],
         cwd=root,
         capture_output=True,
         check=False,
     )
-    if resolved.returncode != 0:
+    if tree.returncode != 0:
         return None
-    exists = subprocess.run(
-        ["git", "cat-file", "-e", f"{ref}:{rel}"], cwd=root, capture_output=True, check=False
-    )
-    if exists.returncode != 0:
+    paths = tree.stdout.split(b"\0")
+    if b".copier-answers.yml" not in paths:
+        return "unadopted"
+    if rel.encode() not in paths:
         return set()
     run = subprocess.run(
         ["git", "show", f"{ref}:{rel}"], cwd=root, capture_output=True, check=False
     )
+    if run.returncode != 0:
+        return None
     try:
         return {str(f["fingerprint"]) for f in json.loads(run.stdout).get("findings", [])}
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -59,6 +72,8 @@ def check_expansion(root: Path, rel: str, merge_base: str | None) -> list[Findin
     if not merge_base:
         return []
     before = baseline_at(root, rel, merge_base)
+    if before == "unadopted":
+        return []
     if before is None:
         return [
             Finding(

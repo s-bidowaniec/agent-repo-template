@@ -11,7 +11,8 @@ Require these status checks on GitHub:
 - `review / gate`
 
 Conformance compares `.standard/baseline.json` with the base branch and fails closed when it
-cannot read the base.
+cannot read the base. A base without `.copier-answers.yml` allows the first adoption to
+establish its baseline.
 
 ## Model record (default)
 
