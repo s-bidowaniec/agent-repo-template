@@ -1,5 +1,5 @@
 # Copier template for repo-standard/1. Use with a pinned tag:
-#   uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc10 <template-url> <destination>
+#   uvx --from copier==9.14.1 copier copy --vcs-ref v1.0.0rc11 <template-url> <destination>
 # Template tasks and migrations are deliberately not used (no --trust needed).
 _min_copier_version: "9.14.1"
 _subdirectory: template
@@ -185,7 +185,7 @@ standard_sha:
 standard_version:
   type: str
   help: Release tag of agent-repo-template that standard_sha belongs to
-  default: "1.0.0rc10"
+  default: "1.0.0rc11"
   validator: >-
     @% if not (standard_version | regex_search('^[0-9]+[.][0-9]+[.][0-9]+(rc[0-9]+)?$')) %@
     Use X.Y.Z or X.Y.ZrcN.
