@@ -4,6 +4,12 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc3] - 2026-12-02
+
+### Fixed
+
+- Every profile seeds `tests/contract/test_repo_config.py`, so `mypy` and `pytest tests/contract` no longer fail on an empty directory.
+
 ## [1.0.0rc2] - 2026-12-02
 
 ### Changed

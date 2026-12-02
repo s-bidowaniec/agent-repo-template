@@ -87,3 +87,9 @@ def test_ci_pins_everything_to_full_shas(renderer: Callable[..., Path]) -> None:
     for ref in re.findall(r"uses:\s*(\S+)", ci):
         assert re.search(r"@[0-9a-f]{40}$", ref), ref
     assert "quality / gate" in ci
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_every_profile_has_a_contract_test(renderer: Callable[..., Path], profile: str) -> None:
+    out = renderer(profile=profile)
+    assert list((out / "tests" / "contract").glob("test_*.py"))

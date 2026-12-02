@@ -19,6 +19,6 @@ semantic = [
 ]
 seed = [
   "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/glossary.md", "docs/claims.md",
-  "docs/adr/*", "planning/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
+  "docs/adr/*", "planning/*", "tests/contract/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
   ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml",
 ]
