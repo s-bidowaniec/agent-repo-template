@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc11] - 2026-12-02
+
 ### Fixed
 
 - Documented the trusted local Forgejo review gate for the first adoption PR and the exact
