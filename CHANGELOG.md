@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc14] - 2026-12-03
+
 ### Added
 
 - Declare required repository recipes in `checks.required`. The shared quality gates
