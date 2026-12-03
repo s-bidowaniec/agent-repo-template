@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc17] - 2026-12-03
+
 ### Fixed
 
 - GitHub and Forgejo queue review gate runs per PR so description edits let active runs
