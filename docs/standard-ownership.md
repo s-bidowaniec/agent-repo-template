@@ -229,6 +229,45 @@ ownership and installed distribution metadata. It receives absolute fixture path
 Use `importlib.resources` for packaged resources. The GitHub release workflow runs smoke
 before recording checksums.
 
+## Documentation navigation
+
+The docs check validates tracked Markdown destinations and anchors. It also checks that
+`docs/adr/README.md` lists each numbered decision once under its actual number and that
+`llms.txt` has a list link for every Markdown file under `docs/` and the planning index when present.
+On GitHub, use `<a id="old-heading"></a>` to preserve incoming links when renaming headings.
+The checker also recognizes `id` on spans, divs and HTML headings, and `name` on anchors.
+On Forgejo, use `<a id="user-content-old-heading"></a>` and link to `#old-heading`.
+Forgejo rewrites the link fragment and preserves the explicit ID as written.
+[Forgejo Markdown post-processing](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/modules/markup/html.go)
+
+Configure other ADR and navigation paths or opt in to work-plan checks in
+`.repo-standard.toml`. An archive index stands for Markdown documents under its own directory.
+
+```toml
+[documentation]
+adr_index = "docs/adr/README.md"
+adr_number_header = "ADR"
+archive_indexes = ["docs/archive/README.md"]
+llms_indexes = ["src/example_tool/AGENTS.md"]
+
+[documentation.work_plan]
+plan = "planning/work.md"
+index = "docs/index.md"
+plan_headers = ["Task", "Ticket"]
+index_headers = ["Key", "Issue"]
+evidence_headers = ["State", "Selection"]
+paths_header = "Paths"
+executed_states = ["executed-local", "executed-ci"]
+collected_states = ["collected"]
+reference_states = ["planned", "historical", "external"]
+```
+
+The first declared header in each table holds the work key. When evidence columns are
+configured, use comma-separated selection names from `test_tiers`. Executed states require
+required or stage selections and collected states require collection selections.
+Use backticks around repository-relative paths in the optional paths column.
+Reference states can cite future, historical, or external evidence without claiming current execution.
+
 ## Updating an existing repository
 
 The update command resolves the requested release and synchronizes the Copier answers,

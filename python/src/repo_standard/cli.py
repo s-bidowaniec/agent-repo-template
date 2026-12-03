@@ -146,7 +146,7 @@ EXIT_INCOMPLETE = 5
 
 def _cmd_docs(args: argparse.Namespace) -> int:
     cfg = load_config(args.root)
-    found = check_agents(args.root, cfg) + check_links(args.root)
+    found = check_agents(args.root, cfg) + check_links(args.root, cfg)
     _emit(found)
     return EXIT_POLICY if found else 0
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from repo_standard.config import RepoConfig
 from repo_standard.docs_check import check_tree
 from repo_standard.findings import Finding
+from repo_standard.navigation import check_navigation
 from repo_standard.repo_files import list_files, read_text
 
 PLACEHOLDER = re.compile(r"(<PROJECT>|<OWNER>|TODO\(owner\)|@\{|@%|%@)")
@@ -98,10 +99,10 @@ def check_placeholders(root: Path) -> list[Finding]:
     return findings
 
 
-def check_links(root: Path) -> list[Finding]:
-    """Wrap the ported link and anchor checker."""
+def check_links(root: Path, cfg: RepoConfig | None = None) -> list[Finding]:
+    """Check links, anchors and configured navigation."""
     findings = []
-    for problem in check_tree(root):
+    for problem in check_tree(root, forge=cfg.forge if cfg is not None else "github"):
         path = problem.split(":", 1)[0]
         findings.append(Finding("STD-010.docs-link", path, problem, detail=problem))
-    return findings
+    return findings + (check_navigation(root, cfg) if cfg is not None else [])

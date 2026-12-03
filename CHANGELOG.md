@@ -15,6 +15,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 - Build records the current sdist and wheel. Smoke verifies their digests, installs locked
   runtime dependencies in a fresh venv, and checks distribution metadata, module ownership,
   and optional installed resources outside the checkout.
+- Documentation checks recognize explicit HTML anchor aliases, require unique numbered ADRs
+  and index rows, verify `llms.txt` coverage, and validate optional work-plan evidence tables.
 
 ## [1.0.0rc13] - 2026-12-03
 
