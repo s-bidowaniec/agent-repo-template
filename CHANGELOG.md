@@ -4,6 +4,14 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Fixed
+
+- An adopted repository with an empty baseline can enable the Python ratchet in a reviewed
+  PR. Conformance verifies eligibility against the protected merge base, and quality checks
+  that the baseline matches the pinned Ruff and mypy findings at the PR head.
+- GitHub and Forgejo check conformance and Python quality at the PR head. Forgejo conformance
+  explicitly fetches the PR base before comparing the baseline.
+
 ## [1.0.0rc15] - 2026-12-03
 
 ### Fixed

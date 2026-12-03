@@ -242,7 +242,7 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
             assert "toolchain.toml" in install["run"]
             assert checkout["env"]["FORGEJO_URL"] == host
             assert "--config-env=http.extraHeader=GIT_AUTH_HEADER clone" in checkout["run"]
-            assert 'checkout --detach "$GITHUB_SHA"' in checkout["run"]
+            assert 'checkout --detach "$HEAD_SHA"' in checkout["run"]
             assert "JOB_TOKEN" not in check.get("env", {})
             if name == "quality":
                 assert checkout["env"]["REPO_STANDARD_BASE"] == check["env"]["REPO_STANDARD_BASE"]

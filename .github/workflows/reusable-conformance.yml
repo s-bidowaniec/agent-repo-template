@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Install pinned uv
@@ -45,10 +46,10 @@ jobs:
         env:
           STANDARD_REPO: ${{ inputs.standard-repo }}
           STANDARD_SHA: ${{ inputs.standard-sha }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           extra=()
-          if [ -n "$BASE_REF" ]; then extra=(--merge-base "origin/$BASE_REF"); fi
+          if [ -n "$BASE_SHA" ]; then extra=(--merge-base "$BASE_SHA"); fi
           uvx --from "git+https://github.com/${STANDARD_REPO}.git@${STANDARD_SHA}" \
             repo-standard check --root . --format json \
             "${extra[@]}" --expect-standard-sha "$STANDARD_SHA" --report-dir "$RUNNER_TEMP/conformance" --github-summary

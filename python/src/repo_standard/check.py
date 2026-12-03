@@ -68,6 +68,30 @@ class CheckOptions:
     today: date | None = None
 
 
+def _check_baseline(
+    root: Path, cfg: RepoConfig, merge_base: str | None, found: list[Finding], report: Report
+) -> set[str]:
+    if merge_base:
+        change = ratchet.compare_baseline(root, cfg.baseline_path, merge_base, cfg=cfg)
+        for finding in change.findings:
+            if finding.rule == "STD-020.baseline-init-invalid":
+                report.findings.append(finding)
+            else:
+                found.append(finding)
+        if change.initialization is not None:
+            report.findings.append(
+                Finding(
+                    "STD-020.baseline-init",
+                    cfg.baseline_path,
+                    "PR performs Python baseline initialization; quality must verify the "
+                    "fingerprints and the review gate must pass for the PR head",
+                    severity="info",
+                )
+            )
+            return set()
+    return ratchet.load_baseline(root, cfg.baseline_path)
+
+
 def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     """Run every applicable check under ``root``."""
     opts = options or CheckOptions()
@@ -99,7 +123,7 @@ def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     found += drift.check_version_sync(root, cfg, answers)
     if opts.with_drift:
         found += drift.check_drift(root)
-    found += ratchet.check_expansion(root, cfg.baseline_path, opts.merge_base)
+    baseline = _check_baseline(root, cfg, opts.merge_base, found, report)
     usable, exc_findings = exceptions.load_exceptions(root, cfg.exceptions_path, today)
     found += exc_findings
     remaining: list[Finding] = []
@@ -109,8 +133,8 @@ def run_check(root: Path, options: CheckOptions | None = None) -> Report:
             report.waived[waiver] = report.waived.get(waiver, 0) + 1
         else:
             remaining.append(finding)
-    new, report.baselined = ratchet.apply_baseline(
-        remaining, ratchet.load_baseline(root, cfg.baseline_path)
+    new, report.baselined = ratchet.apply_baseline(remaining, baseline)
+    report.findings = sorted(
+        [*report.findings, *new], key=lambda f: (-SEVERITY_ORDER[f.level], f.rule, f.path)
     )
-    report.findings = sorted(new, key=lambda f: (-SEVERITY_ORDER[f.level], f.rule, f.path))
     return report

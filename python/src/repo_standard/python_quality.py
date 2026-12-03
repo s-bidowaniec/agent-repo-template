@@ -19,7 +19,7 @@ from typing import Any
 from repo_standard.config import ConfigError, RepoConfig, load_config
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
-from repo_standard.ratchet import baseline_at, check_expansion, load_baseline, merge_base_of
+from repo_standard.ratchet import PYTHON_RULES, compare_baseline, load_baseline
 from repo_standard.repo_files import list_files
 
 LINT_RUNNER = "uv run --locked repo-standard task lint-python"
@@ -218,23 +218,20 @@ def _finding(
         f"{version}|{diagnostic.code}|{scope.name}|{line}|{diagnostic.column}|{diagnostic.message}"
     )
     return Finding(
-        f"STD-020.{tool}",
+        PYTHON_RULES[tool],
         rel,
         f"line {diagnostic.line}: {diagnostic.code}: {diagnostic.message}",
         detail=detail,
     )
 
 
-def _base_ref(root: Path) -> tuple[str, str | None]:
+def _base_ref() -> str | None:
     ref = os.environ.get("REPO_STANDARD_BASE")
     if not ref and (branch := os.environ.get("GITHUB_BASE_REF")):
         ref = f"origin/{branch}"
     if not ref and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
         raise ConfigError("pull request Python ratchet requires a readable base ref")
-    ancestor = merge_base_of(root, ref or "HEAD")
-    if ancestor is None:
-        raise ConfigError("cannot determine the Python ratchet merge base")
-    return ancestor, ref
+    return ref
 
 
 def _ratcheted(
@@ -246,12 +243,17 @@ def _ratcheted(
     *,
     enumerate_all: bool,
 ) -> list[Finding]:
-    ancestor, ref = _base_ref(root)
+    ref = _base_ref()
     baseline = load_baseline(root, cfg.baseline_path)
-    protected = baseline_at(root, cfg.baseline_path, ancestor)
-    if ref and protected != "unadopted" and protected is not None:
-        baseline &= protected
-    found = check_expansion(root, cfg.baseline_path, ref)
+    change = compare_baseline(root, cfg.baseline_path, ref, cfg=cfg) if ref else None
+    ancestor = change.ancestor if change is not None else "HEAD"
+    if ancestor is None:
+        raise ConfigError("cannot determine the Python ratchet merge base")
+    if change is not None and isinstance(change.protected, set):
+        baseline &= change.protected
+    found = list(change.findings) if change is not None else []
+    initial = change.initialization[tool] if change and change.initialization is not None else None
+    observed: set[str] = set()
     source: dict[str, tuple[str, list[Scope], set[tuple[str, str]]]] = {}
     seen: Counter[str] = Counter()
     for diagnostic in diagnostics:
@@ -266,12 +268,27 @@ def _ratcheted(
         seen[key] += 1
         if seen[key] > 1:
             finding = replace(finding, detail=f"{finding.detail}-{seen[key]}")
+        observed.add(finding.fingerprint)
         if (
             enumerate_all
-            or finding.fingerprint not in baseline
+            or (initial is None and finding.fingerprint not in baseline)
             or (scope.name, scope.digest) not in before
         ):
             found.append(finding)
+    if initial is not None and not enumerate_all:
+        if initial != observed:
+            found.append(
+                Finding(
+                    "STD-020.baseline-init-mismatch",
+                    cfg.baseline_path,
+                    f"{tool} baseline initialization must match the PR head exactly "
+                    f"({len(observed - initial)} missing, {len(initial - observed)} extra)",
+                )
+            )
+        elif not found:
+            sys.stdout.write(
+                f"PR performs {tool} baseline initialization ({len(observed)} findings)\n"
+            )
     return found
 
 
