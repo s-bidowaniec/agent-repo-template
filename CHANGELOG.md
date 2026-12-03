@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc13] - 2026-12-03
+
 ### Added
 
 - Conformance validates repository-owned `schemas/error-codes.local.json` extensions and
