@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
@@ -46,6 +47,38 @@ def check_workflow_pins(root: Path, expect_sha: str | None) -> list[Finding]:
                         detail=ref,
                     )
                 )
+    return findings
+
+
+def _check_python_settings(tool_cfg: dict[str, Any]) -> list[Finding]:
+    path = "pyproject.toml"
+    findings: list[Finding] = []
+    ruff = tool_cfg.get("ruff", {})
+    if ruff.get("extend") != ".standard/ruff.toml":
+        findings.append(
+            Finding("STD-020.ruff-extend", path, "[tool.ruff] must extend .standard/ruff.toml")
+        )
+    select = ruff.get("lint", {}).get("select", ruff.get("select"))
+    if select is not None:
+        standard = standard_data() / "template/.standard/ruff.toml"
+        required = set(tomllib.loads(standard.read_text(encoding="utf-8"))["lint"]["select"])
+        if not isinstance(select, list) or not ({"ALL"} & set(select) or required <= set(select)):
+            findings.append(
+                Finding(
+                    "STD-020.ruff-select", path, "Ruff select must preserve standard rule families"
+                )
+            )
+    mypy = tool_cfg.get("mypy", {})
+    if mypy.get("strict") is not True:
+        findings.append(Finding("STD-020.mypy-strict", path, "mypy strict mode is required"))
+    if any(
+        mypy.get(key) for key in ("ignore_errors", "ignore_missing_imports", "disable_error_code")
+    ) or mypy.get("follow_imports") in ("skip", "silent"):
+        findings.append(
+            Finding(
+                "STD-020.mypy-scope", path, "global mypy settings suppress required diagnostics"
+            )
+        )
     return findings
 
 
@@ -95,18 +128,7 @@ def check_tool_pins(root: Path) -> list[Finding]:
             )
     data = tomllib.loads(text)
     tool_cfg = data.get("tool", {})
-    if tool_cfg.get("ruff", {}).get("extend") != ".standard/ruff.toml":
-        findings.append(
-            Finding(
-                "STD-020.ruff-extend",
-                "pyproject.toml",
-                "[tool.ruff] must extend .standard/ruff.toml",
-            )
-        )
-    if tool_cfg.get("mypy", {}).get("strict") is not True:
-        findings.append(
-            Finding("STD-020.mypy-strict", "pyproject.toml", "mypy strict mode is required")
-        )
+    findings.extend(_check_python_settings(tool_cfg))
     if not (root / "uv.lock").is_file():
         findings.append(Finding("STD-020.lock-missing", "uv.lock", "uv.lock must be committed"))
     if (root / "Cargo.toml").is_file() and not (root / "Cargo.lock").is_file():

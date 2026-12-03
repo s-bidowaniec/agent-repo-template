@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-import tomllib
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 from repo_standard.config import RepoConfig
 from repo_standard.findings import Finding
+from repo_standard.fixtures import FIXTURE_REGISTRY, Registry, load_registry
+from repo_standard.paths import is_link
 from repo_standard.repo_files import list_files
 
 MAX_BYTES = 512 * 1024
@@ -44,8 +47,17 @@ DATA_SUFFIXES = frozenset(
         ".xlsx",
         ".zip",
         ".dgn",
+        ".vtk",
+        ".vtu",
+        ".xyz",
     }
 )
+DATABASE_SIDECARS = tuple(
+    f"{suffix}-{kind}"
+    for suffix in (".gpkg", ".sqlite", ".sqlite3", ".db")
+    for kind in ("wal", "shm", "journal")
+)
+DIRECTORY_FAMILIES = {".gdb", ".zarr"}
 SECRET_NAMES = re.compile(
     r"(^|/)(\.env(?!\.(example|sample|template)$)(\..*)?|.*\.pem|.*\.key|credentials.*|id_rsa.*)$"
 )
@@ -71,65 +83,86 @@ TEXT_SUFFIXES = {
     ".cfg",
     ".sh",
     ".just",
+    ".xml",
 }
 # Documentation placeholders that look like paths or e-mails by construction.
 EMAIL_ALLOWED_DOMAINS = ("example.com", "example.org", "example.net")
-SCAN_EXEMPT = ("docs/NAMESPACES.md", "python/tests/")
-FIXTURE_REGISTRY = ".standard/fixtures.toml"
 
 
-def _fixture_rules(root: Path, *, staged: bool) -> dict[str, set[str]]:
-    """Load exact-path waivers from the same Git view as the files being scanned."""
-    reg = root / FIXTURE_REGISTRY
-    if staged:
-        run = subprocess.run(
-            ["git", "show", f":{FIXTURE_REGISTRY}"], cwd=root, capture_output=True, check=False
-        )
-        text = run.stdout.decode("utf-8") if run.returncode == 0 else ""
-    else:
-        text = reg.read_text(encoding="utf-8") if reg.is_file() else ""
-    data = tomllib.loads(text)
-    rules = {path: {"STD-030.data-file"} for path in data.get("paths", [])}
-    for path, codes in data.get("rules_by_path", {}).items():
-        if isinstance(codes, list):
-            rules.setdefault(path, set()).update(code for code in codes if isinstance(code, str))
-    return rules
+@dataclass(frozen=True)
+class IndexBlob:
+    """One regular file or link stored in the Git index."""
+
+    oid: bytes
+    size: int
+    link: bool
 
 
-def staged_files(root: Path) -> dict[str, bytes]:
-    """Return index bytes of staged files (not the working tree copy)."""
-    names = (
-        subprocess.run(
-            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM", "-z"],
-            cwd=root,
-            capture_output=True,
-            check=True,
-        )
-        .stdout.decode()
-        .split("\0")
+def _git(root: Path, *args: str, data: bytes | None = None) -> bytes:
+    return subprocess.run(
+        ["git", *args], cwd=root, input=data, capture_output=True, check=True
+    ).stdout
+
+
+def _index(root: Path, *, staged_only: bool) -> dict[str, IndexBlob]:
+    try:
+        entries = _git(root, "ls-files", "--stage", "-z")
+    except (OSError, subprocess.CalledProcessError):
+        if staged_only or (root / ".git").exists():
+            raise
+        return {}  # Standalone trees can still be checked in working-tree mode.
+    indexed = []
+    for entry in filter(None, entries.split(b"\0")):
+        meta, name = entry.split(b"\t", 1)
+        mode, oid, stage = meta.split()
+        if stage != b"0":
+            raise ValueError("unmerged Git index")
+        if mode in (b"100644", b"100755", b"120000"):
+            indexed.append((os.fsdecode(name), oid, mode == b"120000"))
+    if not indexed:
+        return {}
+    sizes = _git(
+        root,
+        "cat-file",
+        "--batch-check=%(objectsize)",
+        data=b"".join(oid + b"\n" for _, oid, _ in indexed),
     )
-    out: dict[str, bytes] = {}
-    for name in filter(None, names):
-        out[name] = subprocess.run(
-            ["git", "show", f":{name}"], cwd=root, capture_output=True, check=True
-        ).stdout
-    return out
+    return {
+        rel: IndexBlob(oid, int(size), link)
+        for (rel, oid, link), size in zip(indexed, sizes.splitlines(), strict=True)
+    }
+
+
+def _data_kind(rel: str) -> str:
+    path = PurePosixPath(rel)
+    suffix = path.suffix.casefold()
+    if suffix in DATA_SUFFIXES:
+        return suffix
+    for sidecar in DATABASE_SIDECARS:
+        if path.name.casefold().endswith(sidecar):
+            return sidecar
+    return next(
+        (
+            parent.suffix.casefold()
+            for parent in path.parents
+            if parent.suffix.casefold() in DIRECTORY_FAMILIES
+        ),
+        "",
+    )
 
 
 def _classify(rel: str, size: int) -> list[Finding]:
     findings: list[Finding] = []
-    suffix = Path(rel).suffix.lower()
+    kind = _data_kind(rel)
     if SECRET_NAMES.search(rel):
         findings.append(
             Finding("STD-030.secret-file", rel, "looks like a secret or credentials file")
         )
-    if suffix in DATA_SUFFIXES:
+    if kind:
         findings.append(
-            Finding(
-                "STD-030.data-file", rel, f"data file type {suffix}; keep real data outside git"
-            )
+            Finding("STD-030.data-file", rel, f"data file type {kind}; keep real data outside git")
         )
-    if size > MAX_BYTES and Path(rel).name not in ("uv.lock", "Cargo.lock"):
+    if size > MAX_BYTES and rel not in ("uv.lock", "Cargo.lock"):
         findings.append(Finding("STD-030.large-file", rel, f"larger than {MAX_BYTES} bytes"))
     return findings
 
@@ -162,26 +195,102 @@ def _scan_text(rel: str, text: str) -> list[Finding]:
     return found
 
 
-def check_data(root: Path, cfg: RepoConfig | None, *, staged: bool = False) -> list[Finding]:
-    """Return STD-030 findings for ``root`` (or for the staged index bytes)."""
-    findings: list[Finding] = []
-    registered = _fixture_rules(root, staged=staged)
-    files: dict[str, bytes | None] = (
-        dict(staged_files(root)) if staged else dict.fromkeys(list_files(root))
-    )
-    for rel, blob in files.items():
-        size = len(blob) if blob is not None else (root / rel).stat().st_size
-        hits = _classify(rel, size)
-        if Path(rel).suffix.lower() in TEXT_SUFFIXES and (
-            rel in registered or not rel.startswith(SCAN_EXEMPT)
-        ):
-            data = blob if blob is not None else (root / rel).read_bytes()
-            hits.extend(_scan_text(rel, data.decode("utf-8", "replace")))
-        findings.extend(hits)
-    if cfg is not None and cfg.visibility == "public":
-        findings.extend(
+def _hits(
+    rel: str, size: int, data: bytes | None, registry: Registry, *, public: bool
+) -> list[Finding]:
+    found = _classify(rel, size)
+    rules = registry.legacy.get(rel, set())
+    if fixture := registry.verified.get(rel):
+        if data is not None and fixture.matches(data):
+            rules = set(fixture.rules)
+        else:
+            rules = set()
+            found.append(
+                Finding(
+                    "STD-030.fixture-provenance",
+                    rel,
+                    "fixture digest or size does not match its provenance",
+                )
+            )
+    if data is not None:
+        found.extend(_scan_text(rel, data.decode("utf-8", "replace")))
+    if public and rel.startswith(("packs/", "private/")):
+        found.append(
             Finding("STD-030.private-asset", rel, "private asset path in a public repository")
-            for rel in files
-            if rel.startswith(("packs/", "private/"))
         )
-    return [hit for hit in findings if hit.rule not in registered.get(hit.path, ())]
+    return [hit for hit in found if hit.rule not in rules]
+
+
+def _text(rel: str) -> bool:
+    return PurePosixPath(rel).suffix.casefold() in TEXT_SUFFIXES or rel in (
+        "justfile",
+        "just.local",
+    )
+
+
+def _read_blob(root: Path, blob: IndexBlob) -> bytes:
+    return _git(root, "cat-file", "blob", blob.oid.decode("ascii"))
+
+
+def _check_index(root: Path, *, public: bool, staged_only: bool) -> list[Finding]:
+    blobs = _index(root, staged_only=staged_only)
+    registry_blob = blobs.get(FIXTURE_REGISTRY)
+    if registry_blob is not None and registry_blob.link:
+        raise ValueError("fixture registry must be a regular file")
+    registry = load_registry(_read_blob(root, registry_blob) if registry_blob else b"")
+    names = set(blobs)
+    if staged_only:
+        changed = _git(
+            root,
+            "diff",
+            "--cached",
+            "--relative",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=ACMTUR",
+            "-z",
+        )
+        names &= {os.fsdecode(name) for name in changed.split(b"\0") if name}
+    found = list(registry.findings)
+    for rel in sorted(names):
+        blob = blobs[rel]
+        data = (
+            _read_blob(root, blob) if blob.link or _text(rel) or rel in registry.verified else None
+        )
+        found.extend(_hits(rel, blob.size, data, registry, public=public))
+    return found
+
+
+def _check_worktree(root: Path, *, public: bool) -> list[Finding]:
+    path = root / FIXTURE_REGISTRY
+    if path.exists() and (is_link(path) or not path.parent.resolve().is_relative_to(root)):
+        raise ValueError("fixture registry must be a regular file")
+    registry = load_registry(path.read_bytes() if path.is_file() else b"")
+    found = list(registry.findings)
+    for rel in list_files(root):
+        path = root / rel
+        if not path.parent.resolve().is_relative_to(root):
+            raise ValueError("working-tree parent resolves outside the repository")
+        size = path.lstat().st_size
+        if is_link(path):
+            data: bytes | None = os.fsencode(path.readlink())
+        else:
+            data = path.read_bytes() if _text(rel) or rel in registry.verified else None
+        found.extend(_hits(rel, size, data, registry, public=public))
+    return found
+
+
+def check_data(root: Path, cfg: RepoConfig | None, *, staged: bool = False) -> list[Finding]:
+    """Scan both Git views by default, or just changed index blobs in a pre-commit hook."""
+    public = cfg is not None and cfg.visibility == "public"
+    root = root.resolve()
+    findings: list[Finding] = []
+    try:
+        findings.extend(_check_index(root, public=public, staged_only=staged))
+        if not staged:
+            findings.extend(_check_worktree(root, public=public))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        findings.append(
+            Finding("STD-030.scan-incomplete", ".", "cannot read the repository data scan inputs")
+        )
+    return list(dict.fromkeys(findings))

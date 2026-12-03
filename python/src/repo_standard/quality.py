@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from repo_standard.config import ConfigError, load_config
+from repo_standard.python_quality import LINT_RUNNER, TYPE_RUNNER
 from repo_standard.test_tiers import load_selections
 
 MANDATORY = (
@@ -132,6 +133,10 @@ def run_quality(root: Path, *, execute: bool) -> int:
         and [TIERS_RUNNER] not in graph["contract"]["body"]
     ):
         raise ConfigError(f"the contract recipe must include: {TIERS_RUNNER}")
+    if cfg.raw.get("checks", {}).get("python_ratchet"):
+        for recipe, command in (("lint", LINT_RUNNER), ("typecheck", TYPE_RUNNER)):
+            if [command] not in graph[recipe]["body"]:
+                raise ConfigError(f"the {recipe} recipe must include: {command}")
     if not execute:
         return 0
     results = [_run_required(root, name) for name in required]

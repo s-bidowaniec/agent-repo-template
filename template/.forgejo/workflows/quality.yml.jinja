@@ -41,6 +41,7 @@ jobs:
         working-directory: source
         env:
           UV_PYTHON: "@{ python_floor }@"
+          REPO_STANDARD_BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
           SELECTION: ${{ inputs.selection }}
         run: |

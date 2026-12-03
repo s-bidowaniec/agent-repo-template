@@ -82,7 +82,8 @@ def test_collection_required_execution_and_explicit_stage(
         ("# No cases here\n", "required", ""),
         ("def test_ok():\n    pass\n", "required", 'producers = ["synthetic_missing_producer"]'),
         (
-            "import pytest\n\n@pytest.mark.skip(reason='unavailable')\ndef test_skip():\n    pass\n",
+            "import pytest\n\n"
+            "@pytest.mark.skip(reason='unavailable')\ndef test_skip():\n    pass\n",
             "required",
             "",
         ),

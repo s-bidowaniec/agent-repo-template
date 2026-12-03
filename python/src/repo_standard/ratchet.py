@@ -10,6 +10,25 @@ from typing import Literal
 from repo_standard.findings import UNWAIVABLE, Finding
 
 
+def merge_base_of(root: Path, ref: str) -> str | None:
+    """Resolve the actual common ancestor of HEAD and the supplied base ref."""
+    commit = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if commit.returncode:
+        return None
+    result = subprocess.run(
+        ["git", "merge-base", "HEAD", commit.stdout.decode("ascii").strip()],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    return result.stdout.decode("ascii").strip() if result.returncode == 0 else None
+
+
 def load_baseline(root: Path, rel: str) -> set[str]:
     """Return fingerprints recorded in the baseline file (empty when absent)."""
     path = root / rel
@@ -71,7 +90,8 @@ def check_expansion(root: Path, rel: str, merge_base: str | None) -> list[Findin
     """Report baseline entries not present at the merge base; fail closed when the base is unreadable."""
     if not merge_base:
         return []
-    before = baseline_at(root, rel, merge_base)
+    ancestor = merge_base_of(root, merge_base)
+    before = baseline_at(root, rel, ancestor) if ancestor is not None else None
     if before == "unadopted":
         return []
     if before is None:

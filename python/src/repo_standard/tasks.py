@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from repo_standard.config import (
     load_answers,
     load_config,
 )
+from repo_standard.python_quality import run_python_check
 from repo_standard.quality import run_quality
 from repo_standard.repo_files import list_files
 from repo_standard.test_tiers import run_base_contract, run_tiers
@@ -283,13 +285,15 @@ def dispatch(name: str, root: Path, extra: list[str]) -> int:
         return simple[name](root)
     if name == "standard-update":
         return task_standard_update(root, extra[0] if extra else "", extra[1:])
-    if name in ("run", "smoke"):
+    if name in ("run", "smoke", "lint-python", "typecheck-python"):
         if name == "smoke" and len(extra) > 1:
             raise ConfigError("smoke accepts at most one current wheel path")
-        return (
-            task_run(root, extra)
-            if name == "run"
-            else task_smoke(root, extra[0] if extra else None)
-        )
+        argument_tasks: dict[str, Callable[[Path, list[str]], int]] = {
+            "run": task_run,
+            "smoke": lambda root, args: task_smoke(root, args[0] if args else None),
+            "lint-python": lambda root, args: run_python_check(root, "ruff", args),
+            "typecheck-python": lambda root, args: run_python_check(root, "mypy", args),
+        }
+        return argument_tasks[name](root, extra)
     sys.stderr.write(f"unknown task: {name}\n")
     return 2

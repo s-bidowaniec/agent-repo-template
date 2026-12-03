@@ -17,6 +17,10 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
   and optional installed resources outside the checkout.
 - Documentation checks recognize explicit HTML anchor aliases, require unique numbered ADRs
   and index rows, verify `llms.txt` coverage, and validate optional work-plan evidence tables.
+- Data checks scan both the Git index and the working tree, recognize database sidecars
+  and data directory families, and verify fixture hashes and provenance.
+- An opt-in Ruff and mypy ratchet compares individual diagnostics with the protected merge
+  base and requires clean diagnostics in changed scopes.
 
 ## [1.0.0rc13] - 2026-12-03
 

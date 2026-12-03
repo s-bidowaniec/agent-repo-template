@@ -92,6 +92,19 @@ listed exact paths. `language_paths` accepts globs and applies only to
 `STD-090.language`. Use the registry for deliberate synthetic fixtures and keep real data,
 credentials and private values out of the repository. Gitleaks runs independently.
 
+The default data check scans the Git index and working-tree files using the fixture registry
+from each respective view. `--staged` checks changed index entries for pre-commit.
+The scanner recognizes database sidecars and members of `.gdb` and `.zarr` directories.
+The root `uv.lock` and `Cargo.lock` retain their size exemption.
+
+Use a `[[fixtures]]` registration for content-bound allowances. Each entry declares an exact
+`path`, its `sha256`, `max_bytes`, `purpose`, and the specific `rules` to waive.
+Use `kind = "synthetic"` with a `generator` description or
+`kind = "public-test-asset"` with an HTTPS `source` and a `license`.
+The hash and size must match before the scanner applies the waiver.
+Only content-bound entries can waive the size rule. Secret filenames and private asset
+paths remain prohibited.
+
 ## GitHub adoption
 
 GitHub conformance lives in the exact-managed `.github/workflows/standard.yml`. If an existing
@@ -267,6 +280,22 @@ configured, use comma-separated selection names from `test_tiers`. Executed stat
 required or stage selections and collected states require collection selections.
 Use backticks around repository-relative paths in the optional paths column.
 Reference states can cite future, historical, or external evidence without claiming current execution.
+
+## Python lint and type-check debt
+
+The standard runs the pinned Ruff and mypy checks with zero allowances by default. To adopt a
+legacy repository with existing findings, set `python_ratchet = true` in `[checks]` and update its
+`lint` and `typecheck` recipes to invoke the rendered `lint-python` and `typecheck-python` tasks.
+Keep any existing Rust, shell, or repository checks in those recipes.
+
+Run `repo-standard task lint-python -- fingerprints` and
+`repo-standard task typecheck-python -- fingerprints` to enumerate individual findings.
+Review the fingerprints and record approved entries in `.standard/baseline.json`.
+Each entry applies to one diagnostic from the pinned tool and an unchanged function, class,
+or module scope. CI rejects baseline expansion against the Git merge base.
+Use `REPO_STANDARD_BASE` with a fetched base ref to reproduce the CI comparison locally.
+The ratchet verifies the enabled Ruff rules and that both tools cover the declared Python
+source layout. Missing tools, unreadable Git state, and malformed diagnostic reports fail the gate.
 
 ## Updating an existing repository
 

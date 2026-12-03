@@ -43,14 +43,14 @@ fmt-check:
 @% endif %@
 
 lint:
-    uv run --locked ruff check .
+    uv run --locked repo-standard task lint-python
 @% if profile in ['rust', 'mixed'] %@
     cargo clippy --workspace --all-targets --locked -- -D warnings
 @% endif %@
     uv run --locked repo-standard task shellcheck
 
 typecheck:
-    uv run --locked mypy
+    uv run --locked repo-standard task typecheck-python
 
 test:
     uv run --locked pytest -m "not slow and not live and not real"
