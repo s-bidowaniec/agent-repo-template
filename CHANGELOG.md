@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc16] - 2026-12-03
+
 ### Fixed
 
 - An adopted repository with an empty baseline can enable the Python ratchet in a reviewed

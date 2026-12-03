@@ -647,7 +647,7 @@ wheels = [
 
 [[package]]
 name = "repo-standard"
-version = "1.0.0rc15"
+version = "1.0.0rc16"
 source = { editable = "." }
 dependencies = [
     { name = "copier" },
