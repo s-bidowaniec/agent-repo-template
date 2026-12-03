@@ -44,11 +44,26 @@ class RepoConfig:
     forge: str = DEFAULT_FORGE
     review_policy: str = DEFAULT_REVIEW_POLICY
     namespaces: str | None = None
+    required_checks: tuple[str, ...] = ()
 
     @property
     def has_rust(self) -> bool:
         """Return True when the profile declares Rust."""
         return self.profile in ("rust", "mixed")
+
+
+def _required_checks(checks: object) -> tuple[str, ...]:
+    if not isinstance(checks, dict):
+        raise ConfigError("checks must be a table")
+    required = checks.get("required", [])
+    if not isinstance(required, list) or any(
+        not isinstance(name, str) or not re.fullmatch(r"local-[a-z][a-z0-9-]*", name)
+        for name in required
+    ):
+        raise ConfigError("checks.required must be a list of local-* recipe names")
+    if len(set(required)) != len(required):
+        raise ConfigError("checks.required contains duplicate recipe names")
+    return tuple(required)
 
 
 def load_config(root: Path) -> RepoConfig:
@@ -83,6 +98,7 @@ def load_config(root: Path) -> RepoConfig:
         msg = f"unknown capabilities: {unknown}"
         raise ConfigError(msg)
     checks = data.get("checks", {})
+    required_checks = _required_checks(checks)
     namespaces = data.get("namespaces")
     if namespaces is not None and (not isinstance(namespaces, str) or not namespaces.strip()):
         raise ConfigError("namespaces must be a non-empty path string")
@@ -103,6 +119,7 @@ def load_config(root: Path) -> RepoConfig:
         forge=forge,
         review_policy=review_policy,
         namespaces=namespaces,
+        required_checks=required_checks,
     )
 
 

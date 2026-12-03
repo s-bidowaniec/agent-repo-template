@@ -36,6 +36,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
+          version: "0.9.9"
           python-version: ${{ matrix.python }}
           enable-cache: true
           cache-suffix: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.python }}
@@ -50,3 +51,5 @@ jobs:
       - run: uv run --locked repo-standard task smoke
       - run: uv run --locked repo-standard docs --root .
       - run: uv run --locked repo-standard data --root .
+      - name: Run required repository checks
+        run: uv run --locked repo-standard task repo-checks

@@ -112,6 +112,11 @@ forgejo_runner:
   when: "@{ forge == 'forgejo' }@"
   help: Runner label for the Forgejo Actions workflows
   default: self-hosted
+forgejo_windows_runner:
+  type: str
+  when: "@{ forge == 'forgejo' and 'windows' in capabilities }@"
+  help: Runner label for the required Windows quality job
+  default: windows
 adopt_existing:
   type: bool
   help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)

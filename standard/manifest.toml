@@ -20,6 +20,7 @@ exact = [
 semantic = [
   "pyproject.toml", "Cargo.toml", "justfile", ".gitignore", ".repo-standard.toml", "AGENTS.md",
   "schemas/error-codes.local.json",
+  "just.local",
 ]
 seed = [
   "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/onboarding.md", "docs/glossary.md", "docs/claims.md",

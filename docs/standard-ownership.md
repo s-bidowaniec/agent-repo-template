@@ -113,7 +113,11 @@ from the pinned GitHub release. The generated workflows use the server and API U
 Forgejo Actions. Set `forgejo_url` if a server URL fallback is needed. Set `forgejo_runner` to the
 label registered with Forgejo Actions. It defaults to `self-hosted` for all three workflows. The
 runner must have `uv` and gitleaks 8.21.2 on its PATH. The quality gate checks the gitleaks version
-and runs `uvx --from rust-just==1.43.1 just check`.
+and requires uv 0.9.9. The Linux quality job runs `uvx --no-config --from rust-just==1.43.1 just check`
+with the declared Python floor. Repositories with the Windows capability must provision a Windows
+runner with Bash, Git, the same pinned tools and applicable build dependencies. Set
+`forgejo_windows_runner` to its label. The default label is `windows`.
+Both jobs must succeed before the required quality status passes.
 
 When switching an existing Copier repository, run `just standard-update VERSION -d forge=forgejo`
 and pass the desired runner label and review policy as additional `-d KEY=VALUE` pairs.
@@ -135,6 +139,30 @@ base commit and `--bootstrap-maintainers "$REPO_OWNER"` for a base without CODEO
 command again if the PR head changes. Record the successful verdict for that head on the PR
 before merging, then require the Forgejo contexts once the workflows reach the protected branch.
 See [Branch protection](branch-protection.md#forgejo-profile).
+
+## Required repository checks
+
+Declare recipe names in `.repo-standard.toml` and define them in the repository's `justfile` or
+its imported `just.local`.
+
+```toml
+[checks]
+required = ["local-protocol", "local-resources"]
+```
+
+Give each recipe a unique `local-*` name and a command that runs without arguments on every
+enabled CI platform. Exit nonzero on failure. If a capability is unavailable, emit a line starting
+with `skip:` or exit 77. Either makes a required check fail.
+
+The rendered `just check` validates the recipe graph and invokes the required checks through
+`repo-checks`. For an existing repository, copy the `check-graph` and `repo-checks` recipes from
+a fresh render and add them to `check`, before and after the ordered standard dependencies,
+respectively. Copier preserves the repository-owned justfile during updates.
+
+GitHub calls `repo-standard task repo-checks` in the required OS matrix. An adopted repository with
+its own GitHub CI must add that command to each applicable matrix job and make its stable quality
+status depend on those jobs. Forgejo validates the graph before calling `just check`.
+The aggregate accepts only a successful result from every required job.
 
 ## Updating an existing repository
 

@@ -21,7 +21,13 @@ hooks:
     uv run --locked pre-commit install
 
 # Baseline gates, in CI order.
-check: conformance fmt-check lint typecheck test contract doctest docs data secrets deny build smoke
+check: check-graph conformance fmt-check lint typecheck test contract doctest docs data secrets deny build smoke repo-checks
+
+check-graph:
+    uv run --locked repo-standard task check-graph
+
+repo-checks:
+    uv run --locked repo-standard task repo-checks
 
 fmt:
     uv run --locked ruff format .

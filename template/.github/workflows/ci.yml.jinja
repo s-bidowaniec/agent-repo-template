@@ -27,6 +27,7 @@ jobs:
     uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-rust.yml@@{ standard_sha }@ # v@{ standard_version }@
     with:
       windows: @{ 'true' if 'windows' in capabilities else 'false' }@
+      local-checks: @{ 'true' if profile == 'rust' else 'false' }@
 @% endif %@
 
   gitleaks:
@@ -54,6 +55,18 @@ jobs:
     steps:
       - name: Fail unless every required job succeeded
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+@% if profile != 'rust' %@
+          PYTHON_RESULT: ${{ needs.python.result }}
+@% endif %@
+@% if profile in ['rust', 'mixed'] %@
+          RUST_RESULT: ${{ needs.rust.result }}
+@% endif %@
         run: |
-          echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad={k:v["result"] for k,v in r.items() if v["result"]!="success"}; print(bad); sys.exit(1 if bad else 0)'
+          for job in GITLEAKS_RESULT@% if profile != 'rust' %@ PYTHON_RESULT@% endif %@@% if profile in ['rust', 'mixed'] %@ RUST_RESULT@% endif %@; do
+            result="${!job}"
+            if [[ "$result" != success ]]; then
+              echo "$job ended with ${result:-missing}" >&2
+              exit 1
+            fi
+          done

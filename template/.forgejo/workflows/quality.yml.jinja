@@ -9,9 +9,13 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: gate
-    runs-on: @{ forgejo_runner | tojson }@
+@% set quality_runners = [('linux', forgejo_runner, 'Linux')] %@
+@% if 'windows' in capabilities %@
+@% set quality_runners = quality_runners + [('windows', forgejo_windows_runner, 'Windows')] %@
+@% endif %@
+@% for job_id, runner, os_name in quality_runners %@
+  @{ job_id }@:
+    runs-on: @{ runner | tojson }@
     timeout-minutes: 30
     steps:
       - name: Checkout event commit
@@ -29,10 +33,45 @@ jobs:
       - name: Run quality checks
         shell: bash
         working-directory: source
+        env:
+          UV_PYTHON: "@{ python_floor }@"
         run: |
+          if [[ "${RUNNER_OS:-}" != "@{ os_name }@" ]]; then
+            echo "Expected @{ os_name }@ runner, got ${RUNNER_OS:-unknown}" >&2
+            exit 1
+          fi
+          read -r _ uv_version _ <<< "$(uv --version)"
+          if [[ "$uv_version" != "0.9.9" ]]; then
+            echo "Expected uv 0.9.9" >&2
+            exit 1
+          fi
           gitleaks_version="$(gitleaks version)"
           if [[ "$gitleaks_version" != "8.21.2" ]]; then
             echo "Expected gitleaks 8.21.2, got $gitleaks_version" >&2
             exit 1
           fi
-          uvx --from rust-just==1.43.1 just check
+          uv run --locked repo-standard task check-graph
+          uvx --no-config --from rust-just==1.43.1 just check
+@% endfor %@
+  gate:
+    name: gate
+    if: always()
+    needs: [linux@% if 'windows' in capabilities %@, windows@% endif %@]
+    runs-on: @{ forgejo_runner | tojson }@
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every required job succeeded
+        shell: bash
+        env:
+          LINUX_RESULT: ${{ needs.linux.result }}
+@% if 'windows' in capabilities %@
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+@% endif %@
+        run: |
+          for job in LINUX_RESULT@% if 'windows' in capabilities %@ WINDOWS_RESULT@% endif %@; do
+            result="${!job}"
+            if [[ "$result" != success ]]; then
+              echo "$job ended with ${result:-missing}" >&2
+              exit 1
+            fi
+          done

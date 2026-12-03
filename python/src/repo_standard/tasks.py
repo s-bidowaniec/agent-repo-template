@@ -21,6 +21,7 @@ from repo_standard.config import (
     load_answers,
     load_config,
 )
+from repo_standard.quality import run_quality
 from repo_standard.repo_files import list_files
 
 SKIP = "skip: capability absent"
@@ -282,6 +283,8 @@ def task_run(root: Path, args: list[str]) -> int:
 
 def dispatch(name: str, root: Path, extra: list[str]) -> int:
     """Run the task ``name``; unknown names are refused."""
+    if name in ("check-graph", "repo-checks"):
+        return run_quality(root, execute=name == "repo-checks")
     simple = {
         "versions": task_versions,
         "shellcheck": task_shellcheck,
