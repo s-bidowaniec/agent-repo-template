@@ -90,7 +90,7 @@ deny:
 @% if profile in ['rust', 'mixed'] %@
     cargo deny check
 @% else %@
-    @echo "skip: capability absent (rust)"
+    @echo "skip: cargo deny check (Rust capability absent)"
 @% endif %@
     uv run --locked repo-standard task pip-audit
 

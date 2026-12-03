@@ -7,7 +7,16 @@ from datetime import date
 from pathlib import Path
 
 from repo_standard import data as data_mod
-from repo_standard import dependencies, docs, drift, exceptions, hygiene, names, ratchet
+from repo_standard import (
+    dependencies,
+    docs,
+    drift,
+    error_codes,
+    exceptions,
+    hygiene,
+    names,
+    ratchet,
+)
 from repo_standard.config import ConfigError, RepoConfig, load_answers, load_config
 from repo_standard.findings import SEVERITY_ORDER, Finding
 
@@ -75,13 +84,14 @@ def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     found += docs.check_agents(root, cfg)
     found += docs.check_placeholders(root)
     found += docs.check_links(root)
+    found += error_codes.check_error_catalog(root)
     found += data_mod.check_data(root, cfg)
     found += dependencies.check_workflow_pins(root, opts.expect_sha or answers.get("standard_sha"))
     found += dependencies.check_tool_pins(root)
     found += dependencies.check_uv_sources(root)
     found += dependencies.check_copied_platform(root)
     found += names.check_names(
-        root, cfg, opts.repo or answers.get("project_slug") or root.resolve().name
+        root, cfg, opts.repo or answers.get("project_slug") or root.resolve().name, opts.registry
     )
     found += hygiene.check_hygiene(root)
     found += drift.check_version_sync(root, cfg, answers)

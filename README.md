@@ -51,7 +51,11 @@ Profiles: `python`, `rust`, `mixed`, `assets`. Capabilities: `mcp`, `native`, `q
 
 ## Namespaces
 
-`standard/namespaces.toml` is a generic example. Keep the registry of your real repositories privately and pass it with `--registry FILE` or `REPO_STANDARD_REGISTRY`; without it the checker uses the prefixes a repository declares in `.repo-standard.toml`.
+`standard/namespaces.toml` lists public allocations and an example. The checker merges an
+optional private overlay with the bundled registry and checks the combined allocations for
+collisions. Configure the overlay with `namespaces` in `.repo-standard.toml` or
+`REPO_STANDARD_NAMESPACES`. The `namespaces` command uses the same inputs to render Markdown.
+See [Private namespace overlays](docs/standard-ownership.md#private-namespace-overlays).
 
 ## Checker
 

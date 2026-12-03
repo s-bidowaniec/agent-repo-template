@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from helpers import git
-from repo_standard import names, review
+from repo_standard import error_codes, names, review
 from repo_standard.check import CheckOptions, run_check
 from repo_standard.cli import main
 from repo_standard.config import RepoConfig
@@ -24,6 +24,7 @@ from repo_standard.exceptions import is_waived, load_exceptions
 from repo_standard.findings import Finding
 from repo_standard.hygiene import check_hygiene
 from repo_standard.ratchet import apply_baseline, check_expansion
+from repo_standard.repo_files import list_files, read_text
 from repo_standard.tasks import parse_ls_remote, sync_semantic_pins
 
 CFG_V1 = RepoConfig(
@@ -202,21 +203,134 @@ def test_conformance_treats_unstaged_markdown_deletions_as_absent(tmp_path: Path
 
 def test_registry_has_no_prefix_collisions_and_docs_are_generated() -> None:
     registry = names.load_registry()
+    assert {entry["repo"] for entry in registry["repos"]} == {
+        "example-service",
+        "octomesh-cli",
+        "spatial-cad-mcp",
+    }
     assert names.check_registry_consistency(registry) == []
     generated = names.namespaces_markdown(registry)
     committed = (Path(__file__).resolve().parents[2] / "template/docs/NAMESPACES.md").read_text()
     assert generated == committed
 
 
+@pytest.mark.parametrize(
+    ("repo", "mcp", "env", "extra", "aliases"),
+    [
+        ("spatial-cad-mcp", "cadmesh_", "MCP_CAD_", ["dxf_", "gis_", "ifc_", "hdm_"], []),
+        ("octomesh-cli", "mesh_", "OCTOMESH_", ["octo_"], []),
+    ],
+)
+def test_published_namespace_allocations(
+    repo: str, mcp: str, env: str, extra: list[str], aliases: list[str]
+) -> None:
+    entry = names.find_entry(names.load_registry(), repo)
+    assert entry is not None
+    assert entry["mcp_prefix"] == mcp
+    assert entry["env_prefix"] == env
+    assert entry.get("mcp_extra_prefixes", []) == extra
+    assert entry.get("mcp_deprecated_aliases", []) == aliases
+
+
+def test_planned_namespace_allows_empty_mcp_config(tmp_path: Path) -> None:
+    _w(
+        tmp_path,
+        "overlay.toml",
+        '[[repos]]\nrepo = "demo"\nmcp_prefix = "demo_"\nenv_prefix = "DEMO_"\nstatus = "planned"\n',
+    )
+    cfg = RepoConfig(
+        "1", "python", (), "3.12", "python/src", "private", "MIT", "DEMO", "", 120, "b", "e"
+    )
+    assert names.check_names(tmp_path, cfg, "demo", tmp_path / "overlay.toml") == []
+
+
+@pytest.mark.parametrize(
+    ("repo", "allocation", "detail"),
+    [
+        ("demo", 'mcp_prefix = "cadmesh_"', "cadmesh_"),
+        ("demo", 'mcp_extra_prefixes = ["dxf_"]', "dxf_"),
+        ("demo", 'mcp_prefix = "legacy_"', "legacy_"),
+        ("demo", 'mcp_deprecated_aliases = ["mesh_"]', "mesh_"),
+        ("demo", 'env_prefix = "OCTOMESH"', "OCTOMESH"),
+        ("OCTOMESH-CLI", 'mcp_prefix = "demo_"', "octomesh-cli"),
+    ],
+)
+def test_overlay_collisions_block_check_and_render(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], repo: str, allocation: str, detail: str
+) -> None:
+    _w(
+        tmp_path,
+        ".repo-standard.toml",
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\n'
+        'namespaces = "overlay.toml"\n',
+    )
+    _w(tmp_path, "overlay.toml", f'[[repos]]\nrepo = "{repo}"\n{allocation}\n')
+    report = run_check(tmp_path, CheckOptions(repo="example-service", with_drift=False))
+    assert [f.detail for f in report.blocking if f.rule == "STD-050.registry-collision"] == [detail]
+    assert main(["namespaces", "--root", str(tmp_path)]) == 4
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "STD-050.registry-collision" in captured.err
+
+
+@pytest.mark.parametrize("source", ["config", "environment", "legacy", "flag"])
+def test_cli_uses_merged_namespace_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    root = tmp_path / "project"
+    overlay = tmp_path / "inventory" / "allocations.toml"
+    _w(
+        tmp_path,
+        "inventory/allocations.toml",
+        'schema_version = "repo-standard-namespaces/1"\ngeneric_env = ["DEMO_SHARED", "HOME"]\n'
+        '[[repos]]\nrepo = "demo"\nmcp_prefix = "demo_"\nenv_prefix = "DEMO_"\nstatus = "active"\n',
+    )
+    config_path = "../inventory/allocations.toml" if source == "config" else "missing.toml"
+    _w(
+        root,
+        ".repo-standard.toml",
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\n'
+        f'namespaces = "{config_path}"\nenv_prefix = "DEMO"\nmcp_prefix = "demo_"\n',
+    )
+    args = ["--root", str(root)]
+    if source == "flag":
+        monkeypatch.setenv(names.ENV_NAMESPACES, "missing.toml")
+        args += ["--registry", str(overlay)]
+    elif source == "environment":
+        monkeypatch.setenv(names.LEGACY_ENV_REGISTRY, "missing.toml")
+        monkeypatch.setenv(names.ENV_NAMESPACES, str(overlay))
+    elif source == "legacy":
+        monkeypatch.setenv(names.LEGACY_ENV_REGISTRY, str(overlay))
+
+    assert main(["check", "--repo", "demo", "--no-drift", *args]) == 4  # Minimal project.
+    assert "STD-050" not in capsys.readouterr().err
+    output = overlay.parent / "NAMESPACES.md"
+    assert main(["namespaces", "--write", str(output), *args]) == 0
+    rendered = output.read_text()
+    assert "| demo |" in rendered
+    assert "| octomesh-cli |" in rendered
+    assert "`DEMO_SHARED`" in rendered
+    assert rendered.count("`HOME`") == 1
+
+
+def test_invalid_overlay_fails_closed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _w(tmp_path, "overlay.toml", '[[repos]]\nrepo = "demo"\nmcp_extra_prefixes = "wrong"\n')
+    args = ["--root", str(tmp_path), "--registry", str(tmp_path / "overlay.toml")]
+    assert main(["namespaces", *args]) == 5
+    result = json.loads(capsys.readouterr().out)
+    assert result["error"]["code"] == "E_CONFIG"
+    assert "valid [[repos]]" in result["error"]["message"]
+
+
 def test_name_scan_uses_a_supplied_registry(tmp_path: Path) -> None:
     _w(
         tmp_path,
         "python/src/x/server.py",
-        'import os\nos.environ.get("OTHER_THING")\nos.environ["MCP_CAD_OK"]\n@mcp.tool(name="mesh_summary")\n@mcp.tool(name="zzz_other")\ndef f(): ...\n',
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n@mcp.tool(name="old_demo_summary")\n@mcp.tool(name="zzz_other")\ndef f(): ...\n',
     )
     registry = tmp_path / "private.toml"
     registry.write_text(
-        'generic_env = ["HOME"]\n[[repos]]\nrepo = "svc"\nmcp_prefix = "cadmesh_"\nmcp_deprecated_aliases = ["mesh_"]\nenv_prefix = "MCP_CAD_"\nstatus = "active"\n',
+        'generic_env = ["HOME"]\n[[repos]]\nrepo = "svc"\nmcp_prefix = "demo_"\nmcp_deprecated_aliases = ["old_demo_"]\nenv_prefix = "DEMO_"\nstatus = "active"\n',
         encoding="utf-8",
     )
     cfg = RepoConfig(
@@ -227,8 +341,8 @@ def test_name_scan_uses_a_supplied_registry(tmp_path: Path) -> None:
         "python/src",
         "public",
         "GPL",
-        "MCP_CAD_",
-        "cadmesh_",
+        "DEMO_",
+        "demo_",
         120,
         "b",
         "e",
@@ -236,7 +350,7 @@ def test_name_scan_uses_a_supplied_registry(tmp_path: Path) -> None:
     rules = {(f.rule, f.detail) for f in names.check_names(tmp_path, cfg, "svc", registry)}
     assert ("STD-050.env-name", "OTHER_THING") in rules
     assert ("STD-050.mcp-name", "zzz_other") in rules
-    assert not any(d in ("MCP_CAD_OK", "mesh_summary") for _, d in rules)  # alias is allowed
+    assert not any(d in ("DEMO_OK", "old_demo_summary") for _, d in rules)
     unknown = names.check_names(tmp_path, cfg, "not-listed", registry)
     assert [f.rule for f in unknown] == ["STD-050.unregistered"]
 
@@ -258,24 +372,59 @@ def test_public_tree_names_no_private_repository() -> None:
     root = Path(__file__).resolve().parents[2]
     parts = [
         "mesh" + "forge",
-        "qgis" + "-maps",
-        "hydro" + "-(core|profiles|reports)",
+        "qgis" + "[-_]maps",
+        "hydro" + "[-_](core|profiles|reports)",
         "house" + "-patterns",
         "droid" + "ops",
         "agent" + "-platform",
         "agent" + "-setup",
+        "/run/" + "media",
+        "/home/" + "stanislaw",
+        "Na" + "boo",
+        "Tatoo" + "ine",
+        "q_" + "main",
     ]
     banned = re.compile("|".join(parts), re.I)
-    for path in [
-        *root.glob("standard/**/*"),
-        *root.glob("template/**/*"),
-        *root.glob("docs/**/*"),
-        *root.glob("python/src/**/*.py"),
-        root / "README.md",
-        root / "AGENTS.md",
-    ]:
-        if path.is_file():
-            assert not banned.search(path.read_text(errors="ignore")), path
+    for path in list_files(root):
+        assert not banned.search(path), "Found a private value in a public path"
+        assert not banned.search(read_text(root, path)), path
+
+
+def test_local_error_codes_merge_without_managed_changes(tmp_path: Path) -> None:
+    entry = {"exit": 2, "retryable": False, "meaning": "Inputs use different stationings."}
+    base = error_codes.load_error_catalog(tmp_path)
+    local = {"schema_version": "error-codes/1", "codes": {"E_STATIONING_MIX": entry}}
+    _w(tmp_path, error_codes.LOCAL, json.dumps(local))
+    merged = error_codes.load_error_catalog(tmp_path)
+    assert merged["exit_codes"] == base["exit_codes"]
+    assert merged["codes"] == {**base["codes"], "E_STATIONING_MIX": entry}
+
+
+@pytest.mark.parametrize(
+    ("codes", "message"),
+    [
+        ('"E_CONFIG": {}', "collides"),
+        ('"outside": {}', "must match"),
+        ('"E_DEMO": {"exit": true, "retryable": false, "meaning": "Sample."}', "needs exit"),
+        ('"E_DEMO": {"exit": 0, "retryable": false, "meaning": "Sample."}', "needs exit"),
+        ('"E_DEMO": {"exit": 2, "retryable": "no", "meaning": "Sample."}', "needs exit"),
+        ('"E_DEMO": {}, "E_DEMO": {}', "duplicate JSON key"),
+    ],
+)
+def test_conformance_rejects_invalid_local_error_codes(
+    tmp_path: Path, codes: str, message: str
+) -> None:
+    _w(
+        tmp_path,
+        ".repo-standard.toml",
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\n',
+    )
+    _w(tmp_path, error_codes.LOCAL, f'{{"schema_version": "error-codes/1", "codes": {{{codes}}}}}')
+    report = run_check(tmp_path, CheckOptions(with_drift=False))
+    findings = [f for f in report.blocking if f.rule == "STD-010.error-catalog"]
+    assert len(findings) == 1
+    assert findings[0].path == error_codes.LOCAL
+    assert message in findings[0].message
 
 
 def test_review_gate_binds_to_the_head_sha() -> None:
@@ -291,7 +440,8 @@ def test_review_gate_binds_to_the_head_sha() -> None:
 
 
 def test_local_template_source_in_answers_is_flagged(tmp_path: Path) -> None:
-    _w(tmp_path, ".copier-answers.yml", "_src_path: /run/media/x/agent-repo-template\n")
+    mount = "/run/" + "media"
+    _w(tmp_path, ".copier-answers.yml", f"_src_path: {mount}/x/agent-repo-template\n")
     assert "STD-030.local-path" in {f.rule for f in check_data(tmp_path, CFG)}
 
 

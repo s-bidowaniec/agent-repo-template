@@ -33,14 +33,17 @@ def render(src: Path, dest: Path, **answers: str) -> Path:
     return dest
 
 
-def make_template(dst: Path) -> Path:
-    """Copy the template into a git repository tagged v1.0.0rc1 (copier needs tags for updates)."""
+def make_template(dst: Path, base_tag: str | None = None) -> Path:
+    """Commit a template fixture, optionally based on an actual release tag."""
     ignore = shutil.ignore_patterns(
         ".git", ".venv", "target", "__pycache__", "*.pyc", ".*_cache", "dist"
     )
     shutil.copytree(ROOT, dst, ignore=ignore)
     git(dst, "init", "-q", "-b", "main")
+    if base_tag:
+        git(dst, "fetch", str(ROOT), "tag", base_tag)
+        git(dst, "reset", "--soft", "FETCH_HEAD")
     git(dst, "add", "-A")
-    git(dst, "commit", "-qm", "init")
-    git(dst, "tag", "v1.0.0rc1")
+    git(dst, "commit", "--allow-empty", "-qm", "template fixture")
+    git(dst, "tag", "v1.0.0rc13" if base_tag else "v1.0.0rc1")
     return dst

@@ -4,6 +4,23 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Added
+
+- Conformance validates repository-owned `schemas/error-codes.local.json` extensions and
+  rejects collisions with the managed catalog.
+- Added private namespace overlays for conformance and Markdown generation. The bundled
+  registry contains only public allocations and the example, and conformance checks
+  collisions across the bundled registry and overlay.
+
+### Fixed
+
+- The review gate accepts an optional parenthetical qualifier on the single review record heading.
+- Managed smoke installs the locked runtime dependencies, including Git sources, before installing
+  and importing the built wheel in an isolated environment.
+- The `deny` recipe identifies `cargo deny check` as the skipped command when pip-audit still runs.
+- Managed Copier updates synchronize the selected profile in `.repo-standard.toml`. Documented
+  switching an existing Python repository to mixed and tested it from rc12.
+
 ## [1.0.0rc12] - 2026-12-03
 
 ### Changed

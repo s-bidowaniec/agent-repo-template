@@ -85,7 +85,7 @@ def task_build(root: Path) -> int:
 
 
 def task_smoke(root: Path) -> int:
-    """Install the built wheel into an isolated environment and import it outside the checkout."""
+    """Install locked dependencies and the built wheel, then import outside the checkout."""
     cfg = load_config(root)
     if cfg.profile == "rust":
         sys.stdout.write(f"{SKIP} (python package)\n")
@@ -99,16 +99,33 @@ def task_smoke(root: Path) -> int:
         )
         return 5
     with tempfile.TemporaryDirectory() as tmp:
-        venv = Path(tmp) / "venv"
-        if _run(["uv", "venv", "-q", str(venv)], Path(tmp)):
-            return 5
+        isolated = Path(tmp)
+        req = isolated / "requirements.txt"
+        export = [
+            "uv",
+            "export",
+            "--locked",
+            "--no-default-groups",
+            "--no-emit-project",
+            "--no-hashes",
+            "--quiet",
+            "-o",
+            str(req),
+        ]
+        venv = isolated / "venv"
         py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-        if _run(
-            ["uv", "pip", "install", "-q", "--python", str(py), str(wheels[-1].resolve())],
-            Path(tmp),
-        ):
+        install = ["uv", "pip", "install", "-q", "--python", str(py)]
+        setup = [
+            ["uv", "venv", "-q", "--python", sys.executable, str(venv)],
+            [*install, "--no-deps", "-r", str(req)],
+            [*install, "--no-deps", str(wheels[-1].resolve())],
+            ["uv", "pip", "check", "--python", str(py)],
+        ]
+        if _run(export, root) or any(_run(argv, isolated) for argv in setup):
             return 5
-        return _run([str(py), "-c", f"import {module}; print({module}.__version__)"], Path(tmp))
+        return _run(
+            [str(py), "-I", "-c", f"import {module}; print({module}.__version__)"], isolated
+        )
 
 
 def task_no_leftovers(root: Path) -> int:
@@ -146,6 +163,8 @@ def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
             doc = tomlkit.parse(text)
             if rel == ".repo-standard.toml":
                 doc["standard_version"] = wanted
+                if "profile" in answers:
+                    doc["profile"] = answers["profile"]
                 doc["forge"] = answers.get("forge", DEFAULT_FORGE)
                 doc["review_policy"] = answers.get("review_policy", DEFAULT_REVIEW_POLICY)
             else:
