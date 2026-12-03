@@ -4,6 +4,11 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Fixed
+
+- GitHub and Forgejo queue review gate runs per PR so description edits let active runs
+  finish. GitHub also retains multiple pending review runs during bursts of edits.
+
 ## [1.0.0rc16] - 2026-12-03
 
 ### Fixed
