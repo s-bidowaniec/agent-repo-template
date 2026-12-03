@@ -18,6 +18,7 @@ RECORD = (
     "- Reviewing model: Model B\n"
     f"- Reviewed head SHA: {HEAD}\n"
 )
+QUALIFIED = RECORD.replace("## Review record", "## Review record (behavioral changes)")
 
 
 @pytest.mark.parametrize(
@@ -30,6 +31,12 @@ RECORD = (
         (RECORD.replace("- Reviewing model:", "## Verification\n- Reviewing model:"), False),
         (RECORD.replace("Model B", ""), False),
         (RECORD + RECORD, False),
+        (QUALIFIED, True),
+        (QUALIFIED + RECORD, False),
+        (QUALIFIED.replace("Model B", "pending"), False),
+        (QUALIFIED.replace("Model B", "Model A"), False),
+        (QUALIFIED.replace(HEAD, "b" * 40), False),
+        (RECORD.replace("Review record", "Review record (behavioral changes) notes"), False),
         (f"```markdown\n{RECORD}```\n", False),
         (f"## Summary\n\nUpdated the project.\n\n{RECORD}\n## Checklist\n", True),
     ],

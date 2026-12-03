@@ -43,6 +43,7 @@ class RepoConfig:
     raw: dict[str, Any] = field(default_factory=dict)
     forge: str = DEFAULT_FORGE
     review_policy: str = DEFAULT_REVIEW_POLICY
+    namespaces: str | None = None
 
     @property
     def has_rust(self) -> bool:
@@ -82,6 +83,9 @@ def load_config(root: Path) -> RepoConfig:
         msg = f"unknown capabilities: {unknown}"
         raise ConfigError(msg)
     checks = data.get("checks", {})
+    namespaces = data.get("namespaces")
+    if namespaces is not None and (not isinstance(namespaces, str) or not namespaces.strip()):
+        raise ConfigError("namespaces must be a non-empty path string")
     return RepoConfig(
         standard_version=str(data.get("standard_version", "")),
         profile=profile,
@@ -98,6 +102,7 @@ def load_config(root: Path) -> RepoConfig:
         raw=data,
         forge=forge,
         review_policy=review_policy,
+        namespaces=namespaces,
     )
 
 

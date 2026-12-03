@@ -20,9 +20,15 @@ from repo_standard.config import (
     ConfigError,
     load_config,
 )
-from repo_standard.docs import check_agents, check_links, standard_data
+from repo_standard.docs import check_agents, check_links
 from repo_standard.drift import write_lock
-from repo_standard.names import load_registry, namespaces_markdown
+from repo_standard.findings import Finding
+from repo_standard.names import (
+    check_registry_consistency,
+    load_registry,
+    namespaces_markdown,
+    overlay_path,
+)
 from repo_standard.review import (
     run_forgejo_owner_review,
     run_forgejo_review,
@@ -40,9 +46,9 @@ def _envelope(
     return json.dumps({"ok": ok, "data": data, "error": error, "meta": meta}, sort_keys=True)
 
 
-def _emit(findings: list[object]) -> None:
+def _emit(findings: Sequence[Finding]) -> None:
     for f in findings:
-        sys.stderr.write(f"{f.level.upper():8} {f.rule} {f.path}: {f.message}\n")  # type: ignore[attr-defined]
+        sys.stderr.write(f"{f.level.upper():8} {f.rule} {f.path}: {f.message}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--baseline", help="accepted for compatibility; the path comes from .repo-standard.toml"
     )
     check.add_argument("--merge-base", help="git ref used to detect baseline expansion")
-    check.add_argument("--registry", type=Path, help="private namespace registry (TOML)")
+    check.add_argument("--registry", type=Path, help="private namespace overlay (TOML)")
     check.add_argument("--expect-standard-sha")
     check.add_argument("--report-dir", type=Path)
     check.add_argument("--github-summary", action="store_true")
@@ -87,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated logins, used only when the base has no CODEOWNERS",
     )
     ns = sub.add_parser("namespaces", help="print docs/NAMESPACES.md generated from the registry")
+    ns.add_argument("--root", type=Path, default=Path())
+    ns.add_argument("--registry", type=Path, help="private namespace overlay (TOML)")
     ns.add_argument("--write", type=Path)
     task = sub.add_parser("task", help="named task used by the justfile")
     task.add_argument("name")
@@ -106,7 +114,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
     )
     report = run_check(args.root, options)
     body = report.as_dict()
-    _emit(report.findings)  # type: ignore[arg-type]
+    _emit(report.findings)
     if args.report_dir:
         args.report_dir.mkdir(parents=True, exist_ok=True)
         (args.report_dir / "conformance.json").write_text(
@@ -139,7 +147,7 @@ EXIT_INCOMPLETE = 5
 def _cmd_docs(args: argparse.Namespace) -> int:
     cfg = load_config(args.root)
     found = check_agents(args.root, cfg) + check_links(args.root)
-    _emit(found)  # type: ignore[arg-type]
+    _emit(found)
     return EXIT_POLICY if found else 0
 
 
@@ -149,7 +157,7 @@ def _cmd_data(args: argparse.Namespace) -> int:
     except ConfigError:
         cfg_opt = None
     found = data_mod.check_data(args.root, cfg_opt, staged=args.staged)
-    _emit(found)  # type: ignore[arg-type]
+    _emit(found)
     return EXIT_POLICY if found else 0
 
 
@@ -174,7 +182,13 @@ def _cmd_review(args: argparse.Namespace) -> int:
 
 
 def _cmd_namespaces(args: argparse.Namespace) -> int:
-    text = namespaces_markdown(load_registry(standard_data() / "standard" / "namespaces.toml"))
+    cfg = load_config(args.root) if (args.root / ".repo-standard.toml").exists() else None
+    registry = load_registry(overlay_path(args.root, cfg, args.registry))
+    collisions = check_registry_consistency(registry)
+    if collisions:
+        _emit(collisions)
+        return EXIT_POLICY
+    text = namespaces_markdown(registry)
     if args.write:
         args.write.write_text(text, encoding="utf-8")
     else:

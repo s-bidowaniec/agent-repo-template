@@ -7,8 +7,8 @@
 | Domain formats and their vectors | the repository that owns the format | its own repository |
 | Private assets | a private assets repository | its own repository |
 | Machine installation, private inventory, update orchestration | a private setup repository | private repository |
-| Namespace registry mechanism | agent-repo-template | `standard/namespaces.toml` (generic example) |
-| Namespace registry of real repositories | the owner, privately | file passed with `--registry` |
+| Published namespace allocations | agent-repo-template | `standard/namespaces.toml` |
+| Private namespace allocations | repository owner | overlay TOML in a private repository |
 
 ## Version axes
 
@@ -32,6 +32,45 @@ render; semantic files are checked for required settings; seed files belong to t
 
 `adopted` (conforming), `adopting` (baseline plus expiring exceptions), `legacy` (frozen, named
 exceptions), `archived`. Repositories not in the private inventory are reported, not changed.
+
+## Private namespace overlays
+
+Keep the overlay TOML in a private repository. Use the same allocation format as the bundled
+registry. For example, an overlay can contain these entries:
+
+```toml
+schema_version = "repo-standard-namespaces/1"
+
+[[repos]]
+repo = "sample-tool"
+mcp_prefix = "sample_"
+env_prefix = "SAMPLE_TOOL_"
+status = "active"
+```
+
+In the consuming repository's `.repo-standard.toml`, set the top-level
+`namespaces = "../private-registry/namespaces.private.toml"`. Relative config paths resolve
+from the repository root. Both `repo-standard check` and `repo-standard namespaces` select the
+first configured path in this order:
+
+1. `--registry FILE`
+2. `REPO_STANDARD_NAMESPACES`
+3. `REPO_STANDARD_REGISTRY` (legacy environment variable)
+4. `namespaces` in `.repo-standard.toml` under `--root`
+
+Relative CLI and environment paths resolve from the current working directory. Supply the
+environment variable at runtime when the overlay location belongs in local configuration.
+
+The checker appends overlay allocations to the public registry and combines their
+`generic_env` allowlists. It rejects duplicate repository names and shared environment or
+MCP prefixes, including extra prefixes and deprecated aliases. When an overlay is configured,
+the repository being checked must appear in the merged registry. Without an overlay, an
+unlisted repository uses the prefixes it declares in `.repo-standard.toml`.
+
+Run `repo-standard namespaces --root PROJECT --write FILE` to generate Markdown. The command
+rejects collisions before writing. Store Markdown rendered with a private overlay in a private
+repository. The template's managed `docs/NAMESPACES.md` is generated with the bundled public
+registry alone.
 
 ## Fixture registry
 
@@ -114,3 +153,31 @@ uvx --no-config --from "git+${STANDARD_SOURCE}@${STANDARD_SHA}" \
 
 To enable the same answer forwarding in future updates, copy the `standard-update` recipe from
 the release's rendered justfile into the repository-owned justfile.
+
+For repositories with a custom smoke workaround, the managed `smoke` recipe now installs
+the locked runtime dependencies and the wheel. Copy the rendered `smoke` and `deny` recipes
+into an existing justfile to pick up their new behavior.
+
+To migrate a catalog extension previously covered by a drift exception, move the local
+entries into `schemas/error-codes.local.json` with `schema_version` and `codes` as shown in the
+rendered platform contract. Restore the managed catalog, remove the exception and run
+`just conformance`.
+
+## Switching from Python to mixed
+
+1. Commit the existing Python tree and any repository-owned Rust workspace first. With
+   `adopt_existing=true`, provide a root `Cargo.toml` and the workspace crates yourself.
+   When `adopt_existing=false`, Copier can seed a workspace and crate.
+2. From the clean checkout, run `just standard-update VERSION -d profile=mixed`. For a justfile
+   with the older recipe, use the trusted release command above with `-d profile=mixed`.
+   Both commands run `copier update` and synchronize `profile = "mixed"` in
+   `.repo-standard.toml`. After a direct `copier update`, update that field yourself and
+   synchronize the release pins and `uv.lock` as described above.
+3. Update the profile-dependent recipes in the repository-owned justfile using a fresh
+   `mixed` render as a reference. Bring across the Rust steps in `fmt`, `fmt-check`, `lint`,
+   `test`, `contract`, `doctest`, `test-full` and `deny`. Retain any project-specific
+   commands and verify the workspace members in `Cargo.toml`.
+4. Generate or refresh `Cargo.lock` with `cargo generate-lockfile` as needed, then commit it.
+   Run `just check` and inspect the CI diff. GitHub's managed CI gains a Rust job. A
+   repository-owned GitHub workflow needs its own Rust check. Forgejo's quality job runs
+   `just check` and uses the updated recipes.

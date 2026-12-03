@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from copier import run_update
+from copier import run_copy, run_update
 
 from helpers import SHA, git, make_template, render
 from repo_standard import tasks
@@ -167,6 +167,67 @@ def _lock_pin(dst: Path, source: str, sha: str) -> None:
         'version = 1\n[[package]]\nname = "repo-standard"\n'
         f'source = {{ git = "{source}?rev={sha}#{sha}" }}\n'
     )
+
+
+@pytest.mark.parametrize("adopt_existing", [False, True])
+def test_rc12_python_to_mixed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adopt_existing: bool
+) -> None:
+    source = make_template(tmp_path / "tpl", base_tag="v1.0.0rc12")
+    old_sha = git(source, "rev-parse", "v1.0.0rc12^{commit}").strip()
+    new_sha = git(source, "rev-parse", "HEAD").strip()
+    url = "https://github.com/example/agent-repo-template.git"
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{source.as_uri()}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", url)
+
+    dst = tmp_path / "proj"
+    data = {
+        "project_slug": "demo-tool",
+        "description": "Demo tool for tests",
+        "standard_version": "1.0.0rc12",
+        "standard_sha": old_sha,
+        "profile": "python",
+        "adopt_existing": adopt_existing,
+    }
+    if adopt_existing:
+        render(source, dst, profile="mixed")
+        (dst / "crates/demo-tool/src/lib.rs").write_text("//! Repository-owned crate.\n")
+    run_copy(
+        str(source), dst, vcs_ref="v1.0.0rc12", data=data, defaults=True, overwrite=True, quiet=True
+    )
+    saved = load_answers(dst)
+    saved["_src_path"] = url
+    (dst / ".copier-answers.yml").write_text(yaml.safe_dump(saved))
+    _lock_pin(dst, url, old_sha)
+    owned = dst / "python/src/demo_tool/__init__.py"
+    owned.write_text('"""Repository-owned Python package."""\n')
+    justfile = (dst / "justfile").read_bytes()
+    git(dst, "init", "-q", "-b", "main")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "use rc12")
+
+    def run(argv: list[str], cwd: Path) -> int:
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, url, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc13", ["-d", "profile=mixed"]) == 0
+    answers = load_answers(dst)
+    cfg = load_config(dst)
+    assert answers["profile"] == cfg.profile == "mixed"
+    assert check_version_sync(dst, cfg, answers) == []
+    assert check_drift(dst) == []
+    assert owned.read_text() == '"""Repository-owned Python package."""\n'
+    assert (dst / "justfile").read_bytes() == justfile
+    assert "reusable-rust.yml" in (dst / ".github/workflows/ci.yml").read_text()
+    crate_code = (dst / "crates/demo-tool/src/lib.rs").read_text()
+    assert ("Repository-owned crate." in crate_code) is adopt_existing
+    assert not list(dst.rglob("*.rej"))
 
 
 @pytest.fixture

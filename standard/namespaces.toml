@@ -1,7 +1,4 @@
-# Public, generic namespace registry (mechanism and example only).
-# The real inventory of repositories is private. Supply it with `repo-standard check --registry FILE`
-# or the environment variable REPO_STANDARD_REGISTRY. Without a supplied registry the checker
-# validates the code against the prefixes a repository declares in `.repo-standard.toml`.
+# Public namespace allocations. Keep private allocations in a separate overlay.
 #
 # status: active (verified in code), planned, reserved, legacy (frozen, covered by exceptions).
 schema_version = "repo-standard-namespaces/1"
@@ -13,7 +10,7 @@ generic_env = ["HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL"
                "SYSTEMROOT", "WINDIR", "VIRTUAL_ENV", "PYTHONPATH", "RUST_LOG", "RUST_BACKTRACE",
                "CARGO_TARGET_DIR", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RUNNER_OS", "RUNNER_TEMP"]
 
-# Example entry showing every field. Replace with your own registry.
+# Example entry showing every field.
 [[repos]]
 repo = "example-service"
 mcp_prefix = "exsvc_"
@@ -22,3 +19,18 @@ mcp_extra_prefixes = ["exfmt_"]
 env_prefix = "EXAMPLE_SERVICE_"
 status = "active"
 note = "Illustrative only."
+
+[[repos]]
+repo = "spatial-cad-mcp"
+mcp_prefix = "cadmesh_"
+mcp_extra_prefixes = ["dxf_", "gis_", "ifc_", "hdm_"]
+env_prefix = "MCP_CAD_"
+status = "active"
+
+[[repos]]
+repo = "octomesh-cli"
+mcp_prefix = "mesh_"
+mcp_extra_prefixes = ["octo_"]
+env_prefix = "OCTOMESH_"
+status = "active"
+note = "The live tools use mesh_. The octo_ prefix is reserved."

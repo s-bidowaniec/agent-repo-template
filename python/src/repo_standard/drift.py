@@ -109,12 +109,13 @@ def check_drift(root: Path) -> list[Finding]:
 
 
 def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
-    """Check that the forge, review policy, version and source pin match the Copier answers."""
+    """Check that the profile, forge, review policy, version and source pin match the answers."""
     if not answers:
         return []
     wanted = str(answers.get("standard_version", ""))
     findings: list[Finding] = []
     fields = (
+        ("profile", "profile", cfg.profile, answers.get("profile", cfg.profile)),
         ("forge", "forge", cfg.forge, answers.get("forge", DEFAULT_FORGE)),
         (
             "review-policy",

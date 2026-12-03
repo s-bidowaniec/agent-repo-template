@@ -43,7 +43,7 @@ def test_profile_renders_cleanly(renderer: Callable[..., Path], profile: str) ->
         for p in out.rglob("*")
         if p.is_file() and p.name != ".copier-answers.yml"
     )
-    assert not re.search(r"/home/|/run/media|@\{|@%", text)
+    assert not re.search(r"/home/|/run/" r"media|@\{|@%", text)
 
 
 @pytest.mark.parametrize(
@@ -63,6 +63,18 @@ def test_language_files_follow_profile(
     assert (out / "crates").exists() is has_rust
     assert (out / "python" / "src").exists() is has_py_pkg
     assert (out / "pyproject.toml").exists()  # tooling lock exists for every profile
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_deny_recipe_names_skipped_audit(renderer: Callable[..., Path], profile: str) -> None:
+    justfile = (renderer(profile=profile) / "justfile").read_text()
+    deny = justfile.split("\ndeny:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    cargo = (
+        "    cargo deny check"
+        if profile in ("rust", "mixed")
+        else '    @echo "skip: cargo deny check (Rust capability absent)"'
+    )
+    assert deny == [cargo, "    uv run --locked repo-standard task pip-audit"]
 
 
 def test_src_layout_profile(renderer: Callable[..., Path]) -> None:

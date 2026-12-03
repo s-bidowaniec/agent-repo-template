@@ -22,7 +22,7 @@ FORGEJO_OWNER = re.compile(r"@([A-Za-z0-9_.-]+)(?=\s|$)")
 FENCED_BLOCK = re.compile(
     r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[\x60~]*[ \t]*$|\Z)", re.M | re.S
 )
-RECORD_HEADING = re.compile(r"^ {0,3}##[ \t]+Review record[ \t]*$", re.M)
+RECORD_HEADING = re.compile(r"^ {0,3}##[ \t]+Review record(?:[ \t]+\([^()\n]+\))?[ \t]*$", re.M)
 SECTION_HEADING = re.compile(r"^ {0,3}#{1,2}[ \t]+", re.M)
 RECORD_FIELD = re.compile(
     r"^ {0,3}(?:[-+*][ \t]+)?(Implementing model|Reviewing model|Reviewed head SHA):([^\n]*)$",
