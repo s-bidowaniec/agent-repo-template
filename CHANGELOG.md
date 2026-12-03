@@ -12,6 +12,9 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 - Declare test collection, required execution, and manually dispatched stages in
   `test_tiers`, with confined selectors, per-OS applicability, dependency groups, and
   producer checks.
+- Build records the current sdist and wheel. Smoke verifies their digests, installs locked
+  runtime dependencies in a fresh venv, and checks distribution metadata, module ownership,
+  and optional installed resources outside the checkout.
 
 ## [1.0.0rc13] - 2026-12-03
 

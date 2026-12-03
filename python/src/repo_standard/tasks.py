@@ -12,6 +12,7 @@ from pathlib import Path
 
 import tomlkit
 
+from repo_standard.artifacts import build_python, smoke_python
 from repo_standard.config import (
     AGENTS_VERSION,
     DEFAULT_FORGE,
@@ -80,54 +81,19 @@ def task_build(root: Path) -> int:
     cfg = load_config(root)
     code = 0
     if cfg.profile != "rust":
-        code |= _run(["uv", "build", "--out-dir", "dist"], root)
+        code |= build_python(root)
     if cfg.has_rust:
         code |= _run(["cargo", "build", "--workspace", "--locked"], root)
     return code
 
 
-def task_smoke(root: Path) -> int:
-    """Install locked dependencies and the built wheel, then import outside the checkout."""
+def task_smoke(root: Path, selected: str | None = None) -> int:
+    """Verify the current build's wheel, optionally naming the expected artifact."""
     cfg = load_config(root)
     if cfg.profile == "rust":
         sys.stdout.write(f"{SKIP} (python package)\n")
         return 0
-    answers = load_answers(root)
-    module = str(answers.get("python_import", ""))
-    wheels = sorted((root / "dist").glob("*.whl"))
-    if not module or not wheels:
-        sys.stderr.write(
-            "smoke: no wheel in dist/ or python_import unknown; run `just build` first\n"
-        )
-        return 5
-    with tempfile.TemporaryDirectory() as tmp:
-        isolated = Path(tmp)
-        req = isolated / "requirements.txt"
-        export = [
-            "uv",
-            "export",
-            "--locked",
-            "--no-default-groups",
-            "--no-emit-project",
-            "--no-hashes",
-            "--quiet",
-            "-o",
-            str(req),
-        ]
-        venv = isolated / "venv"
-        py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-        install = ["uv", "pip", "install", "-q", "--python", str(py)]
-        setup = [
-            ["uv", "venv", "-q", "--python", sys.executable, str(venv)],
-            [*install, "--no-deps", "-r", str(req)],
-            [*install, "--no-deps", str(wheels[-1].resolve())],
-            ["uv", "pip", "check", "--python", str(py)],
-        ]
-        if _run(export, root) or any(_run(argv, isolated) for argv in setup):
-            return 5
-        return _run(
-            [str(py), "-I", "-c", f"import {module}; print({module}.__version__)"], isolated
-        )
+    return smoke_python(root, cfg, selected)
 
 
 def task_no_leftovers(root: Path) -> int:
@@ -308,7 +274,6 @@ def dispatch(name: str, root: Path, extra: list[str]) -> int:
         "shellcheck": task_shellcheck,
         "pip-audit": task_pip_audit,
         "build": task_build,
-        "smoke": task_smoke,
         "no-leftovers": task_no_leftovers,
         "wt-gc": task_wt_gc,
         "doctor": task_doctor,
@@ -318,7 +283,13 @@ def dispatch(name: str, root: Path, extra: list[str]) -> int:
         return simple[name](root)
     if name == "standard-update":
         return task_standard_update(root, extra[0] if extra else "", extra[1:])
-    if name == "run":
-        return task_run(root, extra)
+    if name in ("run", "smoke"):
+        if name == "smoke" and len(extra) > 1:
+            raise ConfigError("smoke accepts at most one current wheel path")
+        return (
+            task_run(root, extra)
+            if name == "run"
+            else task_smoke(root, extra[0] if extra else None)
+        )
     sys.stderr.write(f"unknown task: {name}\n")
     return 2

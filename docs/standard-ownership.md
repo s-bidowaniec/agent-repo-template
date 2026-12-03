@@ -206,6 +206,29 @@ For an existing justfile, append `uv run --locked repo-standard task test-tiers`
 and Forgejo's `quality` workflow accept the same declared stage name in a manual dispatch.
 The existing `test-full`, `test-live` and `test-real` tasks remain explicit entry points.
 
+## Installed-artifact checks
+
+`just build` builds an sdist and wheel with the calling Python interpreter and records both
+digests in `dist/.repo-standard-build.json`. `just smoke` requires this receipt, verifies the
+artifacts and checkout against it, then installs the selected wheel in a separate venv.
+An explicit `repo-standard task smoke -- dist/NAME.whl` must match the receipt.
+Smoke installs locked registry wheels without source builds. An explicitly commit-pinned
+Git runtime dependency can still build from its locked source.
+
+To check installed resources or an installed API, declare a repository-owned Python script
+and any fixture inputs it takes as positional arguments.
+
+```toml
+[smoke]
+script = "tools/check_installed.py"
+fixtures = ["tests/fixtures/example.json"]
+```
+
+The script runs under `python -I` from outside the checkout after the harness verifies module
+ownership and installed distribution metadata. It receives absolute fixture paths.
+Use `importlib.resources` for packaged resources. The GitHub release workflow runs smoke
+before recording checksums.
+
 ## Updating an existing repository
 
 The update command resolves the requested release and synchronizes the Copier answers,

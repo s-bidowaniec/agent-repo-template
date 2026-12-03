@@ -8,7 +8,7 @@ from pathlib import Path
 
 from repo_standard.config import ConfigError
 
-PATH_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
+PATH_PART = re.compile(r"\.?[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
 WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.I)
 WINDOWS_REPARSE_POINT = 0x400
 
