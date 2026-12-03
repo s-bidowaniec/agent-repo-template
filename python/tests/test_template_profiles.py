@@ -229,8 +229,16 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
         assert f"`{workflow['name']} / {job['name']} ({pr_event})`" in protection
         script = "\n".join(step["run"] for step in job["steps"])
         if name == "review":
-            events = workflow["on"]["pull_request_target"]["types"]
-            assert events == ["opened", "reopened", "synchronize", "edited"]
+            assert workflow["on"]["pull_request_target"]["types"] == [
+                "opened",
+                "reopened",
+                "synchronize",
+                "edited",
+            ]
+            assert workflow["concurrency"] == {
+                "group": "${{ github.workflow }}-${{ github.event.pull_request.number }}",
+                "cancel-in-progress": "false",
+            }
             assert "repo-standard review --forge forgejo" in script
             assert job["steps"][-1]["env"]["REVIEW_POLICY"] == "model-record"
             assert "checkout" not in script
@@ -277,6 +285,12 @@ def test_github_review_workflow(renderer: Callable[..., Path], policy: str) -> N
         Loader=yaml.BaseLoader,  # noqa: S506
     )
     assert load_config(out).review_policy == load_answers(out)["review_policy"] == policy
+    assert workflow["name"] == "review"
+    assert workflow["concurrency"] == {
+        "group": "${{ github.workflow }}-${{ github.event.pull_request.number }}",
+        "cancel-in-progress": "false",
+        "queue": "max",
+    }
     inputs = workflow["jobs"]["review"]["with"]
     assert inputs["review-policy"] == policy
     if policy == "model-record":
