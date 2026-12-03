@@ -232,18 +232,21 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
             events = workflow["on"]["pull_request_target"]["types"]
             assert events == ["opened", "reopened", "synchronize", "edited"]
             assert "repo-standard review --forge forgejo" in script
-            assert job["steps"][0]["env"]["REVIEW_POLICY"] == "model-record"
+            assert job["steps"][-1]["env"]["REVIEW_POLICY"] == "model-record"
             assert "checkout" not in script
             assert "clone" not in script
         else:
             assert "pull_request" in workflow["on"]
             steps = workflow["jobs"]["linux"]["steps"] if name == "quality" else job["steps"]
-            checkout, check = steps
+            checkout, install, check = steps
+            assert "toolchain.toml" in install["run"]
             assert checkout["env"]["FORGEJO_URL"] == host
             assert "--config-env=http.extraHeader=GIT_AUTH_HEADER clone" in checkout["run"]
             assert 'checkout --detach "$GITHUB_SHA"' in checkout["run"]
             assert "JOB_TOKEN" not in check.get("env", {})
             if name == "quality":
+                assert checkout["env"]["REPO_STANDARD_BASE"] == check["env"]["REPO_STANDARD_BASE"]
+                assert 'fetch origin "$REPO_STANDARD_BASE"' in checkout["run"]
                 pins = tomllib.loads((out / ".standard/toolchain.toml").read_text())["binaries"]
                 assert (
                     f"uvx --no-config --from rust-just=={pins['just']} just check" in check["run"]
@@ -251,6 +254,19 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
                 assert "repo-standard task check-graph" in check["run"]
                 assert 'gitleaks_version="$(gitleaks version)"' in check["run"]
                 assert f'[[ "$gitleaks_version" != "{pins["gitleaks"]}" ]]' in check["run"]
+
+
+def test_rendered_toolchain_comes_from_standard(renderer: Callable[..., Path]) -> None:
+    out = renderer()
+    assert (out / ".standard/toolchain.toml").read_bytes() == (
+        ROOT / "standard/toolchain.toml"
+    ).read_bytes()
+
+
+def test_copier_owned_file_choices_match_manifest() -> None:
+    manifest = tomllib.loads((ROOT / "standard/manifest.toml").read_text())
+    choices = yaml.safe_load((ROOT / "copier.yml").read_text())["repo_owned_files"]["choices"]
+    assert sorted(choices) == sorted(manifest["ownable"])
 
 
 @pytest.mark.parametrize("policy", ["model-record", "owner-approval"])

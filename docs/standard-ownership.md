@@ -124,12 +124,13 @@ custom CI. The managed `standard.yml` supplies the `standard / conformance` requ
 Set `forge=forgejo` in Copier for a private Forgejo repository. The public standard still comes
 from the pinned GitHub release. The generated workflows use the server and API URLs supplied by
 Forgejo Actions. Set `forgejo_url` if a server URL fallback is needed. Set `forgejo_runner` to the
-label registered with Forgejo Actions. It defaults to `self-hosted` for all three workflows. The
-runner must have `uv` and gitleaks 8.21.2 on its PATH. The quality gate checks the gitleaks version
-and requires uv 0.9.9. The Linux quality job runs `uvx --no-config --from rust-just==1.43.1 just check`
-with the declared Python floor. Repositories with the Windows capability must provision a Windows
-runner with Bash, Git, the same pinned tools and applicable build dependencies. Set
-`forgejo_windows_runner` to its label. The default label is `windows`.
+label registered with Forgejo Actions. It defaults to `self-hosted` for all three workflows.
+Each workflow downloads the uv archive pinned in `standard/toolchain.toml`, verifies its SHA-256,
+and prepends it to the job PATH. Runners need Bash, Git, curl, a SHA-256 utility and an archive
+extractor (tar on Linux, unzip on Windows). The quality job also checks for gitleaks 8.21.2 and
+runs `uvx --no-config --from rust-just==1.43.1 just check` with the declared Python floor.
+Repositories with the Windows capability must provide the applicable build dependencies. Set
+`forgejo_windows_runner` to the Windows runner label, which defaults to `windows`.
 Both jobs must succeed before the required quality status passes.
 
 When switching an existing Copier repository, run `just standard-update VERSION -d forge=forgejo`
@@ -210,7 +211,7 @@ Selectors can name a directory, a Python test file, or a pytest node within a fi
 runs with the locked runtime and optional dependency group. Required producer modules must import
 before pytest starts. Collection with zero tests fails. Required and stage execution also fail if
 pytest reports a skipped or expected-failure case. Use named Linux and Windows selections when
-platform cases differ.
+platform cases differ. Local macOS runs follow the Linux selections.
 
 `just contract` collects declared cases before running the named required cases.
 For an existing justfile, append `uv run --locked repo-standard task test-tiers` to the

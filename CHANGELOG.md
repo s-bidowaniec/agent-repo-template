@@ -4,6 +4,16 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Fixed
+
+- GitHub and Forgejo jobs install uv from the official release archive and verify its
+  SHA-256 using the shared toolchain pins. The Forgejo quality job fetches the PR base
+  explicitly before running the ratchet.
+- Local test-tier runs on macOS use the Linux selections. The contract-directory task
+  validates additional selectors before the required tier runs them.
+- Template tests check that Copier's repository-owned file choices match the managed
+  file manifest.
+
 ## [1.0.0rc14] - 2026-12-03
 
 ### Added

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+import subprocess
+import sys
+import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -41,6 +46,79 @@ def test_no_unsafe_triggers_and_least_privilege(path: Path) -> None:
 def test_reusable_workflows_use_workflow_call() -> None:
     for path in (ROOT / ".github/workflows").glob("reusable-*.yml"):
         assert "workflow_call:" in path.read_text(), path.name
+
+
+@pytest.mark.parametrize(
+    "path",
+    [*WORKFLOWS, *(ROOT / "template/.forgejo/workflows").glob("*.jinja")],
+    ids=lambda path: path.name,
+)
+def test_uv_workflows_use_toolchain_pins(path: Path) -> None:
+    text = path.read_text()
+    toolchain = tomllib.loads((ROOT / "standard/toolchain.toml").read_text())
+    assert toolchain["python"]["uv"] not in text
+    usage = re.search(r"\buvx? (?:run|sync|lock|--(?:from|no-config))\b", text)
+    if usage:
+        assert text.index("toolchain.toml") < usage.start()
+        assert text.index("install-uv") < usage.start()
+
+
+def test_uv_toolchain_has_a_digest_for_each_supported_platform() -> None:
+    toolchain = tomllib.loads((ROOT / "standard/toolchain.toml").read_text())
+    pin = toolchain["python"]["uv"]
+    checksums = toolchain["binaries"]["uv_sha256"]
+    assert set(checksums) == {
+        f"{platform}_{arch}"
+        for platform in ("linux", "macos", "windows")
+        for arch in ("x64", "arm64")
+    }
+    script = (ROOT / "template/.standard/install-uv").read_text()
+    assert pin not in script
+    for digest in checksums.values():
+        assert re.fullmatch(r"[a-f0-9]{64}", digest)
+        assert digest not in script
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="exercises the Linux installer")
+def test_uv_installer_uses_toolchain_version_and_rejects_bad_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "fake-bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text(
+        '#!/bin/bash\n[[ "$*" == *"/releases/download/1.2.3/uv-"* ]] || exit 1\n'
+        'cp "$UV_TEST_ARCHIVE" "${!#}"\n'
+    )
+    curl.chmod(0o755)
+    uv = tmp_path / "uv"
+    uv.write_text("#!/bin/bash\necho 'uv 1.2.3'\n")
+    uv.chmod(0o755)
+    archive_path = tmp_path / "artifact.tar.gz"
+    with tarfile.open(archive_path, "w:gz") as archive:
+        archive.add(uv, "uv-target/uv")
+
+    path_file = tmp_path / "actions-path"
+    monkeypatch.delenv("FORGEJO_PATH", raising=False)
+    monkeypatch.setenv("GITHUB_PATH", str(path_file))
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("UV_TEST_ARCHIVE", str(archive_path))
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
+    pin_file = tmp_path / "toolchain.toml"
+    installer = ["bash", str(ROOT / "template/.standard/install-uv"), str(pin_file)]
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    pins = (
+        '[python]\nuv = "1.2.3"\n[binaries.uv_sha256]\nlinux_x64 = "{sha}"\nlinux_arm64 = "{sha}"\n'
+    )
+    pin_file.write_text(pins.format(sha="0" * 64))
+    failed = subprocess.run(installer, check=False, capture_output=True, text=True)
+    assert failed.returncode != 0
+    assert not path_file.exists()
+
+    pin_file.write_text(pins.format(sha=digest))
+    subprocess.run(installer, check=True, capture_output=True)
+    installed = Path(path_file.read_text().strip()) / "uv"
+    assert subprocess.check_output([installed, "--version"], text=True).strip() == "uv 1.2.3"
 
 
 def test_workflow_selectors_are_passed_as_arguments() -> None:
