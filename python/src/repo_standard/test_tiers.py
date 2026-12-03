@@ -253,7 +253,8 @@ def _run_selector(root: Path, entry: Selection, selector: str) -> int:
 
 
 def _run_selection(root: Path, entry: Selection) -> int:
-    platform = "windows" if sys.platform == "win32" else sys.platform
+    # macOS follows the Linux test selection for local development.
+    platform = {"win32": "windows", "darwin": "linux"}.get(sys.platform, sys.platform)
     if entry.platforms and platform not in entry.platforms:
         sys.stdout.write(f"{entry.name} is scheduled only on {', '.join(entry.platforms)}\n")
         return 0
@@ -281,13 +282,14 @@ def run_tiers(root: Path, mode: str, name: str | None = None) -> int:
     return 0
 
 
-def run_base_contract(root: Path, selector: str) -> int:
-    """Run the standard contract directory and an optional declared required selection."""
-    if selector != BASE_CONTRACT:
-        selector_path(selector)
+def run_contract_directory(root: Path, required_selector: str) -> int:
+    """Run tests/contract after validating any selector delegated to the required tier."""
+    if required_selector != BASE_CONTRACT:
+        selector_path(required_selector)
         selections = load_selections(root, load_config(root))
         if not any(
-            item.mode == "required" and selector in item.selectors for item in selections.values()
+            item.mode == "required" and required_selector in item.selectors
+            for item in selections.values()
         ):
             raise ConfigError("additional contract path must appear in a required test selection")
     argv = ["uv", "run", "--locked", "pytest", "-m", "not live and not real", "--", BASE_CONTRACT]

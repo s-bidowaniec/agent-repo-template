@@ -12,7 +12,12 @@ import pytest
 from helpers import git
 from repo_standard import test_tiers
 from repo_standard.config import ConfigError, load_config
-from repo_standard.test_tiers import load_selections, run_base_contract, run_tiers, selector_path
+from repo_standard.test_tiers import (
+    load_selections,
+    run_contract_directory,
+    run_tiers,
+    selector_path,
+)
 
 HEADER = (
     'schema_version = "repo-standard-config/1"\nprofile = "python"\ncapabilities = ["windows"]\n'
@@ -132,7 +137,7 @@ def test_rejects_undeclared_selector_and_root_prefix_escape(tree: Path) -> None:
         load_selections(tree, load_config(tree))
     cfg.write_text(HEADER + CONTRACTS, encoding="utf-8")
     with pytest.raises(ConfigError, match="must appear in a required"):
-        run_base_contract(tree, "stage_contracts/test_demo.py")
+        run_contract_directory(tree, "stage_contracts/test_demo.py")
 
 
 def test_collect_directory_refuses_link_to_another_tree(tree: Path) -> None:
@@ -149,9 +154,12 @@ def test_collect_directory_refuses_link_to_another_tree(tree: Path) -> None:
         load_selections(tree, load_config(tree))
 
 
-@pytest.mark.parametrize("platform", ["linux", "win32"])
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [("linux", "linux-case"), ("darwin", "linux-case"), ("win32", "windows-case")],
+)
 def test_required_selectors_match_platform(
-    tree: Path, platform: str, monkeypatch: pytest.MonkeyPatch
+    tree: Path, platform: str, expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = "stage_contracts/test_demo.py"
     (tree / ".repo-standard.toml").write_text(
@@ -171,7 +179,7 @@ def test_required_selectors_match_platform(
         context.setattr(sys, "platform", platform)
         context.setattr(test_tiers, "_run_selector", run)
         assert run_tiers(tree, "required") == 0
-    assert calls == ["linux-case" if platform == "linux" else "windows-case"]
+    assert calls == [expected]
 
 
 def test_required_contract_evidence_covers_each_os_and_reports_the_head(

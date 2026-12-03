@@ -136,6 +136,7 @@ repo_owned_files:
   type: str
   multiselect: true
   help: Preserve product-owned protocol schemas and policy documents at these paths
+  # Keep these choices in sync with ownable in standard/manifest.toml.
   choices:
     - CONTRIBUTING.md
     - docs/tdd.md

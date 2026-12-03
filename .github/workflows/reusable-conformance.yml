@@ -21,19 +21,25 @@ jobs:
     name: conformance
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      UV_PYTHON: "3.12"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-        with:
-          python-version: "3.12"
-      - name: Check that the pinned SHA is a full commit SHA
+      - name: Install pinned uv
+        shell: bash
         env:
-          SHA: ${{ inputs.standard-sha }}
+          STANDARD_REPO: ${{ inputs.standard-repo }}
+          STANDARD_SHA: ${{ inputs.standard-sha }}
         run: |
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "standard-sha must be a 40-character commit SHA" >&2; exit 4; }
+          [[ "$STANDARD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "standard-sha must be a full commit SHA" >&2; exit 4; }
+          bootstrap="$(mktemp -d "$RUNNER_TEMP/uv-bootstrap.XXXXXXXX")"
+          source_url="https://raw.githubusercontent.com/$STANDARD_REPO/$STANDARD_SHA"
+          curl -fsSL --retry 3 "$source_url/standard/toolchain.toml" -o "$bootstrap/toolchain.toml"
+          curl -fsSL --retry 3 "$source_url/template/.standard/install-uv" -o "$bootstrap/install-uv"
+          bash "$bootstrap/install-uv" "$bootstrap/toolchain.toml"
       # The checker comes from the pinned release, never from the PR under test.
       - name: Run conformance
         env:

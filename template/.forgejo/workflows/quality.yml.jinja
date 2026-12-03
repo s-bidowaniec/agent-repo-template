@@ -29,13 +29,26 @@ jobs:
         env:
           JOB_TOKEN: ${{ github.token }}
           FORGEJO_URL: @{ forgejo_url | tojson }@
+          REPO_STANDARD_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           server="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
           : "${server:?Forgejo server URL is required}"
           export GIT_AUTH_HEADER="Authorization: token $JOB_TOKEN"
           git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
           git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
+          if [[ -n "$REPO_STANDARD_BASE" ]]; then
+            git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$REPO_STANDARD_BASE"
+          fi
           git -C source checkout --detach "$GITHUB_SHA"
+      - name: Install pinned uv
+        shell: bash
+        working-directory: source
+        run: |
+          if [[ "${RUNNER_OS:-}" != "@{ os_name }@" ]]; then
+            echo "Expected @{ os_name }@ runner, got ${RUNNER_OS:-unknown}" >&2
+            exit 1
+          fi
+          bash .standard/install-uv .standard/toolchain.toml
       - name: Run quality checks
         shell: bash
         working-directory: source
@@ -45,15 +58,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           SELECTION: ${{ inputs.selection }}
         run: |
-          if [[ "${RUNNER_OS:-}" != "@{ os_name }@" ]]; then
-            echo "Expected @{ os_name }@ runner, got ${RUNNER_OS:-unknown}" >&2
-            exit 1
-          fi
-          read -r _ uv_version _ <<< "$(uv --version)"
-          if [[ "$uv_version" != "0.9.9" ]]; then
-            echo "Expected uv 0.9.9" >&2
-            exit 1
-          fi
           if [[ "$EVENT" == workflow_dispatch ]]; then
             uv run --locked repo-standard task stage-contract -- "$SELECTION"
             exit

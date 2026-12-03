@@ -26,7 +26,7 @@ from repo_standard.config import (
 from repo_standard.python_quality import run_python_check
 from repo_standard.quality import run_quality
 from repo_standard.repo_files import list_files
-from repo_standard.test_tiers import run_base_contract, run_tiers
+from repo_standard.test_tiers import run_contract_directory, run_tiers
 
 SKIP = "skip: capability absent"
 
@@ -265,7 +265,7 @@ def dispatch(name: str, root: Path, extra: list[str]) -> int:
         if len(extra) != expected:
             raise ConfigError(f"{name} requires {expected} arguments")
         return (
-            run_base_contract(root, extra[0])
+            run_contract_directory(root, extra[0])
             if name == "contract-path"
             else run_tiers(root, tiers[name], extra[0] if extra else None)
         )

@@ -26,6 +26,18 @@ jobs:
           git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
           git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
           git -C source checkout --detach "$GITHUB_SHA"
+      - name: Install pinned uv
+        shell: bash
+        env:
+          STANDARD_REPO: @{ (owner ~ '/agent-repo-template') | tojson }@
+          STANDARD_SHA: "@{ standard_sha }@"
+        run: |
+          [[ "$STANDARD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "standard-sha must be a full commit SHA" >&2; exit 4; }
+          bootstrap="$(mktemp -d "$RUNNER_TEMP/uv-bootstrap.XXXXXXXX")"
+          source_url="https://raw.githubusercontent.com/$STANDARD_REPO/$STANDARD_SHA"
+          curl -fsSL --retry 3 "$source_url/standard/toolchain.toml" -o "$bootstrap/toolchain.toml"
+          curl -fsSL --retry 3 "$source_url/template/.standard/install-uv" -o "$bootstrap/install-uv"
+          bash "$bootstrap/install-uv" "$bootstrap/toolchain.toml"
       - name: Run conformance
         shell: bash
         working-directory: source
