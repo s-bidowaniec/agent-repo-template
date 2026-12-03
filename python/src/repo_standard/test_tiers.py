@@ -32,6 +32,7 @@ RESERVED_ENV_KEYS = {
 MODES = {"collect", "required", "stage"}
 PLATFORMS = {"linux", "windows"}
 BASE_CONTRACT = "tests/contract"
+EVIDENCE_TYPES = {"cli", "paths", "publication", "worker"}
 TEST_PROCESS = """
 import importlib
 import json
@@ -160,7 +161,38 @@ def load_selections(root: Path, cfg: RepoConfig) -> dict[str, Selection]:
                 _check_path(root, path, roots)
                 checked.add(path)
         selections[entry.name] = entry
+    _check_evidence(cfg, selections)
     return selections
+
+
+def _check_evidence(cfg: RepoConfig, selections: dict[str, Selection]) -> None:
+    evidence = cfg.raw.get("contract_evidence", {})
+    if not isinstance(evidence, dict) or set(evidence) - EVIDENCE_TYPES:
+        raise ConfigError("contract_evidence must map known contract types to required selections")
+    platforms = PLATFORMS if "windows" in cfg.capabilities else {"linux"}
+    for kind, names in evidence.items():
+        entries = _strings(names, "contract evidence selection names")
+        covered: set[str] = set()
+        for name in entries:
+            entry = selections.get(name)
+            if entry is None or entry.mode != "required":
+                raise ConfigError(f"{kind} evidence must reference a required selection: {name}")
+            covered.update(entry.platforms or platforms)
+        if platforms - covered:
+            raise ConfigError(f"{kind} evidence must cover {', '.join(sorted(platforms))}")
+
+
+def _report_evidence_head(root: Path) -> None:
+    run = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if run.returncode:
+        raise ConfigError("cannot identify the Git head for required contract evidence")
+    sys.stdout.write(f"required contract Git head: {run.stdout.strip()} ({sys.platform})\n")
 
 
 def check_test_tiers(root: Path, cfg: RepoConfig) -> list[Finding]:
@@ -233,12 +265,15 @@ def _run_selection(root: Path, entry: Selection) -> int:
 
 def run_tiers(root: Path, mode: str, name: str | None = None) -> int:
     """Run declared collection, required evidence or a single explicit stage."""
-    selections = load_selections(root, load_config(root))
+    cfg = load_config(root)
+    selections = load_selections(root, cfg)
     if mode == "stage":
         if name not in selections or selections[name].mode != "stage":
             raise ConfigError("stage-contract needs a declared stage selection name")
         return _run_selection(root, selections[name])
     modes = ("collect", "required") if mode == "all" else (mode,)
+    if "required" in modes and cfg.raw.get("contract_evidence"):
+        _report_evidence_head(root)
     for tier in modes:
         for entry in selections.values():
             if entry.mode == tier and (result := _run_selection(root, entry)):

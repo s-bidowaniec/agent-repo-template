@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from helpers import ROOT
 from repo_standard.config import ConfigError, load_config
 from repo_standard.quality import JUST, LOCAL_RUNNER, MANDATORY, run_quality
 
@@ -35,13 +36,22 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_just_check_runs_all_required_local_recipes(repo: Path) -> None:
+@pytest.mark.parametrize("route", ["just", "ci"])
+def test_both_entrypoints_run_all_required_local_recipes(repo: Path, route: str) -> None:
     env = dict(
         os.environ, PATH=os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
     )
-    result = subprocess.run(
-        [*JUST, "check"], cwd=repo, env=env, capture_output=True, text=True, check=False
-    )
+    if route == "ci":
+        workflow = yaml.safe_load((ROOT / ".github/workflows/reusable-python.yml").read_text())
+        step = next(
+            item
+            for item in workflow["jobs"]["check"]["steps"]
+            if item.get("name") == "Run required repository checks"
+        )
+        command = ["bash", "-eu", "-c", step["run"]]
+    else:
+        command = [*JUST, "check"]
+    result = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-4:] == [
         "first-ran",
@@ -83,6 +93,15 @@ def test_missing_recipe_and_missing_dependency_fail(repo: Path) -> None:
     (repo / "just.local").write_text("local-first:\n    @echo first-ran\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="missing required recipe: local-second"):
         run_quality(repo, execute=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX recipe signal")
+def test_terminated_recipe_fails_required_check(repo: Path) -> None:
+    (repo / "just.local").write_text(
+        "local-first:\n    @kill -TERM $$\n\nlocal-second:\n    @echo second-ran\n",
+        encoding="utf-8",
+    )
+    assert run_quality(repo, execute=True) == 4
 
 
 @pytest.mark.parametrize(

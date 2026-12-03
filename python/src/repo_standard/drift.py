@@ -20,11 +20,14 @@ from repo_standard.config import (
     DEFAULT_FORGE,
     DEFAULT_REVIEW_POLICY,
     VERSION_PATTERN,
+    ConfigError,
     RepoConfig,
     load_answers,
 )
+from repo_standard.contract_checks import ContractViolation, read_schema
 from repo_standard.docs import standard_data
 from repo_standard.findings import Finding
+from repo_standard.paths import confined_path
 
 
 def render_reference(root: Path, dest: Path) -> None:
@@ -45,6 +48,37 @@ def exact_patterns() -> list[str]:
     """Return the manifest globs of exact-mode files."""
     path = standard_data() / "standard" / "manifest.toml"
     return [str(p) for p in tomllib.loads(path.read_text(encoding="utf-8"))["exact"]]
+
+
+def _owned_paths(answers: dict[str, Any]) -> set[str]:
+    path = standard_data() / "standard/manifest.toml"
+    allowed = set(tomllib.loads(path.read_text(encoding="utf-8"))["ownable"])
+    owned = answers.get("repo_owned_files", [])
+    if (
+        not isinstance(owned, list)
+        or any(not isinstance(item, str) or item not in allowed for item in owned)
+        or len(owned) != len(set(owned))
+    ):
+        raise ConfigError(
+            "repo_owned_files must list unique paths eligible for repository ownership"
+        )
+    return set(owned)
+
+
+def _ownership_findings(root: Path, owned: set[str]) -> list[Finding]:
+    findings: list[Finding] = []
+    for rel in sorted(owned):
+        try:
+            path = confined_path(root, rel)
+            if rel.endswith(".schema.json"):
+                read_schema(root, rel)
+            elif not path.read_text(encoding="utf-8").strip():
+                findings.append(
+                    Finding("STD-010.owned-policy", rel, "owned policy document is empty")
+                )
+        except (ConfigError, ContractViolation, OSError, UnicodeError) as exc:
+            findings.append(Finding("STD-010.owned-file", rel, str(exc)))
+    return findings
 
 
 def is_exact(rel: str, patterns: list[str]) -> bool:
@@ -77,7 +111,11 @@ def check_drift(root: Path) -> list[Finding]:
                 "missing; the repository was not created or adopted through Copier",
             )
         ]
-    findings: list[Finding] = []
+    try:
+        owned = _owned_paths(load_answers(root))
+    except ConfigError as exc:
+        return [Finding("STD-001.ownership", ".copier-answers.yml", str(exc))]
+    findings = _ownership_findings(root, owned)
     with tempfile.TemporaryDirectory() as tmp:
         reference = Path(tmp)
         try:
@@ -91,6 +129,8 @@ def check_drift(root: Path) -> list[Finding]:
                 )
             ]
         for rel, ref_file in rendered_exact_files(reference).items():
+            if rel in owned:
+                continue
             target = root / rel
             if not target.is_file():
                 findings.append(

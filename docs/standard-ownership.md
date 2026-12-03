@@ -242,6 +242,48 @@ ownership and installed distribution metadata. It receives absolute fixture path
 Use `importlib.resources` for packaged resources. The GitHub release workflow runs smoke
 before recording checksums.
 
+## Product contract evidence
+
+Use the assertions in `repo_standard.contract_checks` from repository-owned pytest tests.
+`run_cli_case` and `assert_cli_parity` exercise real entry points and check strict UTF-8 JSON,
+the repository's envelope and log schemas, and the managed catalog plus local error codes.
+Declare an expected retry outcome and a reason when a particular occurrence differs from
+the catalog's retry default.
+
+Use an independent filesystem reader for publication evidence and an independent process
+probe for worker closure. The helpers check refusal without changes, one successful writer
+under contention, the winning artifact's bytes, worker disposition, observed native status,
+descendant closure, and absence of publication on worker refusal. Product tests supply
+their own native primitives, path scenarios, and memory readings.
+
+```toml
+[contract_evidence]
+cli = ["cli-wire"]
+paths = ["path-refusal"]
+publication = ["publish-linux", "publish-windows"]
+worker = ["worker-linux", "worker-windows"]
+```
+
+Each listed selection must be required and collectively cover every enabled CI OS for its
+contract. The runner reports the tested Git head and OS alongside execution.
+
+For existing product schemas or policy documents, set Copier's `repo_owned_files` answer
+with the eligible paths you own. Copier preserves their bytes through updates and conformance
+validates them as repository-owned documents or Draft 2020-12 schemas. Choices include the CLI
+envelope and log schemas, contributing guide, TDD guide, Definition of Ready, and governance guide.
+The base error catalog stays managed. Keep domain error-code extensions in
+`schemas/error-codes.local.json`. Release updates retain the recorded ownership selection.
+
+### Windows runner qualification
+
+Use a real Windows runner with the supported filesystem and the declared Python floor to
+record the required status from the same head. Verify wheel and resource provenance under
+`-I`, then run restricted stage dispatch and the named Windows selectors. Native product
+qualification includes junction and reparse refusal, sharing conflicts and cleanup,
+exclusive directory publication with independent readback, and Job Object cancellation
+and timeout with a live descendant and native memory readings. Portable synthetic tests
+exercise the assertion logic and argument handling for those cases.
+
 ## Documentation navigation
 
 The docs check validates tracked Markdown destinations and anchors. It also checks that

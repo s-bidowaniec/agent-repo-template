@@ -21,6 +21,10 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
   and data directory families, and verify fixture hashes and provenance.
 - An opt-in Ruff and mypy ratchet compares individual diagnostics with the protected merge
   base and requires clean diagnostics in changed scopes.
+- Contract test helpers verify emitted CLI schemas, error codes, exit status, conditional
+  retries, path refusal, publication readback, and worker closure.
+- Copier can preserve repository-owned protocol schemas and policy docs at selected managed
+  paths while conformance continues to validate the files.
 
 ## [1.0.0rc13] - 2026-12-03
 

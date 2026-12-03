@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from helpers import git
 from repo_standard import test_tiers
 from repo_standard.config import ConfigError, load_config
 from repo_standard.test_tiers import load_selections, run_base_contract, run_tiers, selector_path
@@ -171,3 +172,32 @@ def test_required_selectors_match_platform(
         context.setattr(test_tiers, "_run_selector", run)
         assert run_tiers(tree, "required") == 0
     assert calls == ["linux-case" if platform == "linux" else "windows-case"]
+
+
+def test_required_contract_evidence_covers_each_os_and_reports_the_head(
+    tree: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = tree / ".repo-standard.toml"
+    evidence = '[contract_evidence]\npublication = ["linux-case", "windows-case"]\n'
+    path = "stage_contracts/test_demo.py"
+    cases = selection("linux-case", "required", path, 'platforms = ["linux"]') + selection(
+        "windows-case", "required", path, 'platforms = ["windows"]'
+    )
+    config.write_text(HEADER + CONTRACTS + cases + evidence, encoding="utf-8")
+    git(tree, "init", "-q", "-b", "main")
+    git(tree, "add", ".repo-standard.toml", path)
+    git(tree, "commit", "-qm", "Synthetic contract evidence")
+    commit = git(tree, "rev-parse", "HEAD").strip()
+    monkeypatch.setattr(test_tiers, "_run_selector", lambda *_args: 0)
+    assert run_tiers(tree, "required") == 0
+    assert f"required contract Git head: {commit}" in capsys.readouterr().out
+    config.write_text(
+        (HEADER + CONTRACTS + cases + evidence).replace(
+            '"linux-case", "windows-case"', '"linux-case"'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="publication evidence must cover"):
+        load_selections(tree, load_config(tree))
