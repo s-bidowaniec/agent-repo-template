@@ -9,6 +9,9 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 - Declare required repository recipes in `checks.required`. The shared quality gates
   validate the Just graph and fail when a required recipe is missing, fails, or reports a skip.
   Forgejo includes a required Windows quality job when the Windows capability is enabled.
+- Declare test collection, required execution, and manually dispatched stages in
+  `test_tiers`, with confined selectors, per-OS applicability, dependency groups, and
+  producer checks.
 
 ## [1.0.0rc13] - 2026-12-03
 

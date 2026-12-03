@@ -164,6 +164,48 @@ its own GitHub CI must add that command to each applicable matrix job and make i
 status depend on those jobs. Forgejo validates the graph before calling `just check`.
 The aggregate accepts only a successful result from every required job.
 
+## Test tiers
+
+The default test suite and `tests/contract` still run. Add named selectors to
+`.repo-standard.toml` when you need extra collection, required execution, or manual dispatch.
+
+```toml
+[test_tiers]
+roots = ["tests", "stage_contracts"]
+
+[[test_tiers.selections]]
+name = "stage-index"
+mode = "collect"
+selectors = ["stage_contracts"]
+
+[[test_tiers.selections]]
+name = "protocol-readback"
+mode = "required"
+selectors = ["tests/test_protocol.py::test_readback"]
+producers = ["example_tool"]
+
+[[test_tiers.selections]]
+name = "native-publication"
+mode = "stage"
+selectors = ["stage_contracts/test_native.py"]
+platforms = ["windows"]
+group = "native-tests"
+environment = { EXAMPLE_OFFLINE = "1" }
+```
+
+Selectors can name a directory, a Python test file, or a pytest node within a file. Each selection
+runs with the locked runtime and optional dependency group. Required producer modules must import
+before pytest starts. Collection with zero tests fails. Required and stage execution also fail if
+pytest reports a skipped or expected-failure case. Use named Linux and Windows selections when
+platform cases differ.
+
+`just contract` collects declared cases before running the named required cases.
+For an existing justfile, append `uv run --locked repo-standard task test-tiers` to the
+`contract` recipe. Use `just collect-contracts` for collection evidence alone and
+`just stage-contract NAME` for an explicitly selected stage. GitHub's `ci` workflow
+and Forgejo's `quality` workflow accept the same declared stage name in a manual dispatch.
+The existing `test-full`, `test-live` and `test-real` tasks remain explicit entry points.
+
 ## Updating an existing repository
 
 The update command resolves the requested release and synchronizes the Copier answers,

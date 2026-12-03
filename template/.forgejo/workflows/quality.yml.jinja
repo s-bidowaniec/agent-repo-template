@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      selection:
+        description: Name of a stage selection declared in .repo-standard.toml
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -35,6 +41,8 @@ jobs:
         working-directory: source
         env:
           UV_PYTHON: "@{ python_floor }@"
+          EVENT: ${{ github.event_name }}
+          SELECTION: ${{ inputs.selection }}
         run: |
           if [[ "${RUNNER_OS:-}" != "@{ os_name }@" ]]; then
             echo "Expected @{ os_name }@ runner, got ${RUNNER_OS:-unknown}" >&2
@@ -44,6 +52,10 @@ jobs:
           if [[ "$uv_version" != "0.9.9" ]]; then
             echo "Expected uv 0.9.9" >&2
             exit 1
+          fi
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            uv run --locked repo-standard task stage-contract -- "$SELECTION"
+            exit
           fi
           gitleaks_version="$(gitleaks version)"
           if [[ "$gitleaks_version" != "8.21.2" ]]; then
@@ -55,7 +67,7 @@ jobs:
 @% endfor %@
   gate:
     name: gate
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     needs: [linux@% if 'windows' in capabilities %@, windows@% endif %@]
     runs-on: @{ forgejo_runner | tojson }@
     timeout-minutes: 5

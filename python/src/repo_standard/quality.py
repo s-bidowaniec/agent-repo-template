@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from repo_standard.config import ConfigError, load_config
+from repo_standard.test_tiers import load_selections
 
 MANDATORY = (
     "conformance",
@@ -27,6 +28,7 @@ MANDATORY = (
     "smoke",
 )
 LOCAL_RUNNER = "uv run --locked repo-standard task repo-checks"
+TIERS_RUNNER = "uv run --locked repo-standard task test-tiers"
 JUST = ("uvx", "--no-config", "--from", "rust-just==1.43.1", "just")
 SKIPPED = re.compile(r"^\s*skip:", re.IGNORECASE | re.MULTILINE)
 SKIP_EXIT = 77
@@ -120,8 +122,16 @@ def _run_required(root: Path, name: str) -> bool:
 def run_quality(root: Path, *, execute: bool) -> int:
     """Verify the graph and optionally execute each required repository recipe."""
     root = root.resolve()
-    required = load_config(root).required_checks
-    _validate_graph(load_graph(root), required)
+    cfg = load_config(root)
+    required = cfg.required_checks
+    graph = load_graph(root)
+    _validate_graph(graph, required)
+    tiers = load_selections(root, cfg)
+    if (
+        any(entry.mode != "stage" for entry in tiers.values())
+        and [TIERS_RUNNER] not in graph["contract"]["body"]
+    ):
+        raise ConfigError(f"the contract recipe must include: {TIERS_RUNNER}")
     if not execute:
         return 0
     results = [_run_required(root, name) for name in required]

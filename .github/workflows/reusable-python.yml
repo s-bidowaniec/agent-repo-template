@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       test-path:
-        description: Extra pytest selector for contract tests (validated, not executed as shell).
+        description: Standard contract directory or a selector in the required test manifest.
         required: false
         type: string
         default: tests/contract
@@ -46,7 +46,11 @@ jobs:
       - run: uv run --locked ruff check --output-format=github .
       - run: uv run --locked mypy
       - run: uv run --locked pytest -m "not slow and not live and not real"
-      - run: uv run --locked pytest ${{ inputs.test-path }} -m "not live and not real"
+      - run: uv run --locked repo-standard task contract-path -- "$TEST_PATH"
+        shell: bash
+        env:
+          TEST_PATH: ${{ inputs.test-path }}
+      - run: uv run --locked repo-standard task test-tiers
       - run: uv run --locked repo-standard task build
       - run: uv run --locked repo-standard task smoke
       - run: uv run --locked repo-standard docs --root .

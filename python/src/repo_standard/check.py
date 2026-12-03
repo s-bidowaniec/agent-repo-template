@@ -16,6 +16,7 @@ from repo_standard import (
     hygiene,
     names,
     ratchet,
+    test_tiers,
 )
 from repo_standard.config import ConfigError, RepoConfig, load_answers, load_config
 from repo_standard.findings import SEVERITY_ORDER, Finding
@@ -84,6 +85,7 @@ def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     found += docs.check_agents(root, cfg)
     found += docs.check_placeholders(root)
     found += docs.check_links(root)
+    found += test_tiers.check_test_tiers(root, cfg)
     found += error_codes.check_error_catalog(root)
     found += data_mod.check_data(root, cfg)
     found += dependencies.check_workflow_pins(root, opts.expect_sha or answers.get("standard_sha"))

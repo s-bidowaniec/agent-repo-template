@@ -23,6 +23,7 @@ from repo_standard.config import (
 )
 from repo_standard.quality import run_quality
 from repo_standard.repo_files import list_files
+from repo_standard.test_tiers import run_base_contract, run_tiers
 
 SKIP = "skip: capability absent"
 
@@ -164,8 +165,9 @@ def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
             doc = tomlkit.parse(text)
             if rel == ".repo-standard.toml":
                 doc["standard_version"] = wanted
-                if "profile" in answers:
-                    doc["profile"] = answers["profile"]
+                for field in ("profile", "capabilities"):
+                    if field in answers:
+                        doc[field] = answers[field]
                 doc["forge"] = answers.get("forge", DEFAULT_FORGE)
                 doc["review_policy"] = answers.get("review_policy", DEFAULT_REVIEW_POLICY)
             else:
@@ -283,6 +285,22 @@ def task_run(root: Path, args: list[str]) -> int:
 
 def dispatch(name: str, root: Path, extra: list[str]) -> int:
     """Run the task ``name``; unknown names are refused."""
+    tiers = {
+        "test-tiers": "all",
+        "collect-contracts": "collect",
+        "required-contracts": "required",
+        "stage-contract": "stage",
+        "contract-path": "base",
+    }
+    if name in tiers:
+        expected = 1 if name in ("stage-contract", "contract-path") else 0
+        if len(extra) != expected:
+            raise ConfigError(f"{name} requires {expected} arguments")
+        return (
+            run_base_contract(root, extra[0])
+            if name == "contract-path"
+            else run_tiers(root, tiers[name], extra[0] if extra else None)
+        )
     if name in ("check-graph", "repo-checks"):
         return run_quality(root, execute=name == "repo-checks")
     simple = {

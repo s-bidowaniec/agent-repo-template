@@ -116,6 +116,12 @@ def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> 
     findings: list[Finding] = []
     fields = (
         ("profile", "profile", cfg.profile, answers.get("profile", cfg.profile)),
+        (
+            "capabilities",
+            "capabilities",
+            sorted(cfg.capabilities),
+            sorted(answers.get("capabilities", cfg.capabilities)),
+        ),
         ("forge", "forge", cfg.forge, answers.get("forge", DEFAULT_FORGE)),
         (
             "review-policy",

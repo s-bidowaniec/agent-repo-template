@@ -106,7 +106,7 @@ def test_quality_aggregate_requires_each_child(renderer: Callable[..., Path], fo
     workflow = yaml.load((root / filename).read_text(), Loader=yaml.BaseLoader)  # noqa: S506
     job = workflow["jobs"][gate]
     step = job["steps"][0]
-    assert job["if"] == "always()"
+    assert job["if"].startswith("always()")
     assert required_job in step["env"]
     if forge == "forgejo":
         assert job["needs"] == ["linux", "windows"]

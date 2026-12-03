@@ -63,6 +63,17 @@ contract:
     cargo build --workspace --locked
 @% endif %@
     uv run --locked pytest tests/contract -m "not live and not real"
+    uv run --locked repo-standard task test-tiers
+
+collect-contracts:
+    uv run --locked repo-standard task collect-contracts
+
+required-contracts:
+    uv run --locked repo-standard task required-contracts
+
+[positional-arguments]
+stage-contract NAME:
+    uv run --locked repo-standard task stage-contract -- "$1"
 
 doctest:
 @% if profile in ['rust', 'mixed'] %@

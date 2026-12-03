@@ -51,6 +51,8 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: cargo build --workspace --locked
         if: inputs.local-checks
+      - run: uv run --locked repo-standard task test-tiers
+        if: inputs.local-checks
       - name: Run required repository checks
         if: inputs.local-checks
         run: uv run --locked repo-standard task repo-checks
