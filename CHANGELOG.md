@@ -4,6 +4,8 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc15] - 2026-12-03
+
 ### Fixed
 
 - GitHub and Forgejo jobs install uv from the official release archive and verify its

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "repo-standard"
-version = "1.0.0rc14"
+version = "1.0.0rc15"
 description = "Conformance checker and task dispatcher for repo-standard/1."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
