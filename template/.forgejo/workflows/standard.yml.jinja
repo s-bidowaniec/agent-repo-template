@@ -19,13 +19,18 @@ jobs:
         env:
           JOB_TOKEN: ${{ github.token }}
           FORGEJO_URL: @{ forgejo_url | tojson }@
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           server="${GITHUB_SERVER_URL:-$FORGEJO_URL}"
           : "${server:?Forgejo server URL is required}"
           export GIT_AUTH_HEADER="Authorization: token $JOB_TOKEN"
           git --config-env=http.extraHeader=GIT_AUTH_HEADER clone --no-checkout "${server%/}/$GITHUB_REPOSITORY.git" source
-          git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$GITHUB_SHA"
-          git -C source checkout --detach "$GITHUB_SHA"
+          git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$HEAD_SHA"
+          if [[ -n "$BASE_SHA" ]]; then
+            git -C source --config-env=http.extraHeader=GIT_AUTH_HEADER fetch origin "$BASE_SHA"
+          fi
+          git -C source checkout --detach "$HEAD_SHA"
       - name: Install pinned uv
         shell: bash
         env:

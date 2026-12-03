@@ -39,6 +39,55 @@ def test_update_preserves_seed_and_refreshes_exact(tmp_path: Path) -> None:
     assert not list(dst.rglob("*.rej"))
 
 
+def test_rc15_forgejo_update_preserves_ratchet_state(tmp_path: Path) -> None:
+    source = make_template(tmp_path / "tpl", base_tag="v1.0.0rc15", candidate_tag="v1.0.0rc16")
+    dst = tmp_path / "project"
+    old_sha = git(source, "rev-parse", "v1.0.0rc15^{commit}").strip()
+    run_copy(
+        str(source),
+        dst,
+        vcs_ref="v1.0.0rc15",
+        data={
+            "project_slug": "demo-tool",
+            "description": "Synthetic ratchet consumer",
+            "forge": "forgejo",
+            "standard_version": "1.0.0rc15",
+            "standard_sha": old_sha,
+        },
+        defaults=True,
+        quiet=True,
+    )
+    baseline = dst / ".standard/baseline.json"
+    config = dst / ".repo-standard.toml"
+    empty = baseline.read_bytes()
+    git(dst, "init", "-q", "-b", "main")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "Adopt rc15")
+    run_update(dst, vcs_ref="v1.0.0rc16", defaults=True, overwrite=True, quiet=True)
+    assert baseline.read_bytes() == empty
+    assert load_config(dst).raw["checks"]["python_ratchet"] is False
+    for workflow, base in (("standard", "BASE_SHA"), ("quality", "REPO_STANDARD_BASE")):
+        rendered = (dst / f".forgejo/workflows/{workflow}.yml").read_text()
+        assert "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}" in rendered
+        assert 'checkout --detach "$HEAD_SHA"' in rendered
+        assert f'fetch origin "${base}"' in rendered
+    assert not list(dst.rglob("*.rej"))
+
+    config.write_text(config.read_text().replace("python_ratchet = false", "python_ratchet = true"))
+    baseline.write_text(
+        '{"findings": [{"rule": "STD-020.ruff", "fingerprint": "abcdef0123456789"}]}\n'
+    )
+    initialized = baseline.read_bytes()
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "Record repository-owned ratchet state")
+    git(source, "commit", "--allow-empty", "-qm", "Synthetic subsequent release")
+    git(source, "tag", "v1.0.0rc17")
+    run_update(dst, vcs_ref="v1.0.0rc17", defaults=True, overwrite=True, quiet=True)
+    assert baseline.read_bytes() == initialized
+    assert load_config(dst).raw["checks"]["python_ratchet"] is True
+    assert not list(dst.rglob("*.rej"))
+
+
 def _commit_rc11_workflow_layout(source: Path, ci_rel: str, standard_rel: str) -> str:
     standard, ci = source / standard_rel, source / ci_rel
     rc11_job = standard.read_text().split("jobs:\n")[1]

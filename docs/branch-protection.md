@@ -12,7 +12,10 @@ Require these status checks on GitHub:
 
 Conformance compares `.standard/baseline.json` with the base branch and fails closed when it
 cannot read the base. A base without `.copier-answers.yml` allows the first adoption to
-establish its baseline.
+establish its baseline. An adopted repository can initialize its Python ratchet in an
+[up-to-date stage A3 PR](standard-ownership.md#stage-a3-baseline-initialization). Require
+up-to-date branches before merging so concurrent initialization PRs are checked against the
+current protected base. The conformance, quality, and review checks must pass for the PR head.
 
 ## Model record (default)
 

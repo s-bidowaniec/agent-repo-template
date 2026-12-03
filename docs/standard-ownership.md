@@ -326,19 +326,31 @@ Reference states can cite future, historical, or external evidence without claim
 
 ## Python lint and type-check debt
 
-The standard runs the pinned Ruff and mypy checks with zero allowances by default. To adopt a
-legacy repository with existing findings, set `python_ratchet = true` in `[checks]` and update its
-`lint` and `typecheck` recipes to invoke the rendered `lint-python` and `typecheck-python` tasks.
-Keep any existing Rust, shell, or repository checks in those recipes.
+The standard runs the pinned Ruff and mypy checks with zero allowances by default.
+During stage A2, leave `checks.python_ratchet` disabled and the baseline empty until
+the lint and type-check settings are ready.
 
-Run `repo-standard task lint-python -- fingerprints` and
-`repo-standard task typecheck-python -- fingerprints` to enumerate individual findings.
-Review the fingerprints and record approved entries in `.standard/baseline.json`.
-Each entry applies to one diagnostic from the pinned tool and an unchanged function, class,
-or module scope. CI rejects baseline expansion against the Git merge base.
-Use `REPO_STANDARD_BASE` with a fetched base ref to reproduce the CI comparison locally.
-The ratchet verifies the enabled Ruff rules and that both tools cover the declared Python
-source layout. Missing tools, unreadable Git state, and malformed diagnostic reports fail the gate.
+### Stage A3 baseline initialization
+
+1. Start the PR branch from the current protected base. The base must already use the standard,
+   have `checks.python_ratchet` disabled or unset, and have no baseline findings or tool metadata.
+   Keep the existing Python layout, Ruff settings, and mypy settings in the initialization PR.
+2. Set `python_ratchet = true` in `[checks]`. Update the repository-owned `lint` and `typecheck`
+   recipes to invoke the rendered `lint-python` and `typecheck-python` tasks. Keep any Rust, shell,
+   or repository checks in those recipes.
+3. Run `uv run --locked repo-standard task lint-python -- fingerprints` and
+   `uv run --locked repo-standard task typecheck-python -- fingerprints`. These commands emit
+   one JSON record per diagnostic and exit 4 when they find diagnostics. Put all records into the
+   `findings` array in `.standard/baseline.json`, with each fingerprint recorded once.
+4. Commit the baseline and run the two tasks without `fingerprints`, with `REPO_STANDARD_BASE`
+   set to the fetched protected base ref. CI checks the exact set for each pinned tool on the
+   PR head, and the conformance and quality logs identify the initialization. Complete the
+   [review gate](branch-protection.md#model-record) for that same head before merging.
+
+Eligibility comes from the protected Git history. Once enabled, the ratchet must stay enabled
+and later PRs can remove baseline entries as findings are resolved. It rejects additions against
+the merge base and requires clean diagnostics in changed function, class, or module scopes.
+Missing tools, unreadable Git state, reduced scope, and malformed diagnostic reports fail the gate.
 
 ## Updating an existing repository
 
