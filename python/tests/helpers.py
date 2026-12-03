@@ -33,7 +33,9 @@ def render(src: Path, dest: Path, **answers: str) -> Path:
     return dest
 
 
-def make_template(dst: Path, base_tag: str | None = None) -> Path:
+def make_template(
+    dst: Path, base_tag: str | None = None, *, candidate_tag: str | None = None
+) -> Path:
     """Commit a template fixture, optionally based on an actual release tag."""
     ignore = shutil.ignore_patterns(
         ".git", ".venv", "target", "__pycache__", "*.pyc", ".*_cache", "dist"
@@ -45,5 +47,5 @@ def make_template(dst: Path, base_tag: str | None = None) -> Path:
         git(dst, "reset", "--soft", "FETCH_HEAD")
     git(dst, "add", "-A")
     git(dst, "commit", "--allow-empty", "-qm", "template fixture")
-    git(dst, "tag", "v1.0.0rc13" if base_tag else "v1.0.0rc1")
+    git(dst, "tag", candidate_tag or ("v1.0.0rc13" if base_tag else "v1.0.0rc1"))
     return dst

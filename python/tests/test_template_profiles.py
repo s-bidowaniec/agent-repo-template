@@ -237,14 +237,18 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
             assert "clone" not in script
         else:
             assert "pull_request" in workflow["on"]
-            checkout, check = job["steps"]
+            steps = workflow["jobs"]["linux"]["steps"] if name == "quality" else job["steps"]
+            checkout, check = steps
             assert checkout["env"]["FORGEJO_URL"] == host
             assert "--config-env=http.extraHeader=GIT_AUTH_HEADER clone" in checkout["run"]
             assert 'checkout --detach "$GITHUB_SHA"' in checkout["run"]
             assert "JOB_TOKEN" not in check.get("env", {})
             if name == "quality":
                 pins = tomllib.loads((out / ".standard/toolchain.toml").read_text())["binaries"]
-                assert f"uvx --from rust-just=={pins['just']} just check" in check["run"]
+                assert (
+                    f"uvx --no-config --from rust-just=={pins['just']} just check" in check["run"]
+                )
+                assert "repo-standard task check-graph" in check["run"]
                 assert 'gitleaks_version="$(gitleaks version)"' in check["run"]
                 assert f'[[ "$gitleaks_version" != "{pins["gitleaks"]}" ]]' in check["run"]
 

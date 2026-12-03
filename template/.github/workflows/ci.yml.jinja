@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      selection:
+        description: Name of a stage selection declared in .repo-standard.toml
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ jobs:
 @% if profile != 'rust' %@
 
   python:
+    if: github.event_name != 'workflow_dispatch'
     uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-python.yml@@{ standard_sha }@ # v@{ standard_version }@
     with:
       python-floor: "@{ python_floor }@"
@@ -24,12 +31,15 @@ jobs:
 @% if profile in ['rust', 'mixed'] %@
 
   rust:
+    if: github.event_name != 'workflow_dispatch'
     uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-rust.yml@@{ standard_sha }@ # v@{ standard_version }@
     with:
       windows: @{ 'true' if 'windows' in capabilities else 'false' }@
+      local-checks: @{ 'true' if profile == 'rust' else 'false' }@
 @% endif %@
 
   gitleaks:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,12 +58,32 @@ jobs:
 
   quality:
     name: quality / gate
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     needs: [gitleaks@% if profile != 'rust' %@, python@% endif %@@% if profile in ['rust', 'mixed'] %@, rust@% endif %@]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every required job succeeded
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+@% if profile != 'rust' %@
+          PYTHON_RESULT: ${{ needs.python.result }}
+@% endif %@
+@% if profile in ['rust', 'mixed'] %@
+          RUST_RESULT: ${{ needs.rust.result }}
+@% endif %@
         run: |
-          echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad={k:v["result"] for k,v in r.items() if v["result"]!="success"}; print(bad); sys.exit(1 if bad else 0)'
+          for job in GITLEAKS_RESULT@% if profile != 'rust' %@ PYTHON_RESULT@% endif %@@% if profile in ['rust', 'mixed'] %@ RUST_RESULT@% endif %@; do
+            result="${!job}"
+            if [[ "$result" != success ]]; then
+              echo "$job ended with ${result:-missing}" >&2
+              exit 1
+            fi
+          done
+
+  stage:
+    if: github.event_name == 'workflow_dispatch'
+    uses: @{ owner }@/agent-repo-template/.github/workflows/reusable-stage.yml@@{ standard_sha }@ # v@{ standard_version }@
+    with:
+      python-floor: "@{ python_floor }@"
+      windows: @{ 'true' if 'windows' in capabilities else 'false' }@
+      selection: ${{ inputs.selection }}

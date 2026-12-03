@@ -62,6 +62,9 @@ Require the following PR commit status contexts, including their event suffixes:
 
 Forgejo uses the workflow name, job name and event in the commit status context.
 The conformance and quality runs triggered by a push have separate `(push)` contexts.
+The quality gate requires the Linux result and, when the Windows capability is enabled,
+the Windows result. Run both on the same PR head to qualify their runner labels, tools and
+reported contexts.
 To verify the names on your instance, inspect `statuses[].context` from
 `GET /api/v1/repos/{owner}/{repo}/commits/{head_sha}/status` for a PR head.
 [Forgejo's commit status implementation](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/services/actions/commit_status.go).

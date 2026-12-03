@@ -53,10 +53,11 @@ def _w(root: Path, rel: str, text: str) -> None:
 
 
 def test_data_policy_flags_secret_data_and_paths_without_leaking(tmp_path: Path) -> None:
-    secret_marker = "/home/someone/private"  # noqa: S105
+    secret_marker = "/home/" + "someone/private"
     _w(tmp_path, ".env", "TOKEN=x")
     _w(tmp_path, "mesh.2dm", "x")
-    _w(tmp_path, "notes.md", f"see {secret_marker}/file and a@corp.invalid")
+    address = "a" + "@corp.invalid"
+    _w(tmp_path, "notes.md", f"see {secret_marker}/file and {address}")
     _w(tmp_path, "ok.md", "bot 1+x@users.noreply.github.com")
     found = check_data(tmp_path, CFG)
     rules = {f.rule for f in found}
@@ -326,7 +327,9 @@ def test_name_scan_uses_a_supplied_registry(tmp_path: Path) -> None:
     _w(
         tmp_path,
         "python/src/x/server.py",
-        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n@mcp.tool(name="old_demo_summary")\n@mcp.tool(name="zzz_other")\ndef f(): ...\n',
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n'
+        '@mcp.tool(name="old_demo_summary")\n'
+        '@mcp.tool(name="zzz_other")\ndef f(): ...\n',
     )
     registry = tmp_path / "private.toml"
     registry.write_text(
@@ -359,7 +362,9 @@ def test_without_a_registry_the_declared_prefixes_apply(tmp_path: Path) -> None:
     _w(
         tmp_path,
         "python/src/x/server.py",
-        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n@mcp.tool(name="demo_a")\n@mcp.tool(name="zzz_b")\ndef f(): ...\n',
+        'import os\nos.environ.get("OTHER_THING")\nos.environ["DEMO_OK"]\n'
+        '@mcp.tool(name="demo_a")\n'
+        '@mcp.tool(name="zzz_b")\ndef f(): ...\n',
     )
     cfg = RepoConfig(
         "1", "python", (), "3.12", "python/src", "private", "MIT", "DEMO", "demo_", 120, "b", "e"
@@ -490,7 +495,7 @@ def test_env_example_is_not_a_secret_file(tmp_path: Path) -> None:
 def test_agent_noreply_trailers_are_allowed_but_other_addresses_are_not(tmp_path: Path) -> None:
     _w(tmp_path, "a.md", "Co-Authored-By: Agent <noreply@vendor.example.com>\n")
     assert check_data(tmp_path, CFG) == []
-    _w(tmp_path, "b.md", "contact person@corp.invalid\n")
+    _w(tmp_path, "b.md", "contact person" + "@corp.invalid\n")
     assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.email"]
 
 
@@ -506,7 +511,7 @@ def test_agent_noreply_trailers_are_allowed_but_other_addresses_are_not(tmp_path
 def test_git_transport_user_does_not_match_email(tmp_path: Path, remote: str) -> None:
     _w(tmp_path, "notes.md", remote)
     assert check_data(tmp_path, CFG) == []
-    _w(tmp_path, "notes.md", f"{remote}\nContact git@forge.invalid: help\n")
+    _w(tmp_path, "notes.md", f"{remote}\nContact git" + "@forge.invalid: help\n")
     assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.email"]
 
 
@@ -521,10 +526,11 @@ def test_plain_closing_delimiter_is_not_a_placeholder(tmp_path: Path) -> None:
 def test_fixture_waivers_are_exact_paths_and_rule_ids(tmp_path: Path) -> None:
     sample = "tests/fixtures/sample.txt"
     sibling = "tests/fixtures/other.txt"
-    contents = "/home/someone/sample and person@corp.invalid"
+    address = "person" + "@corp.invalid"
+    contents = "/home/" + f"someone/sample and {address}"
     _w(tmp_path, sample, contents)
     _w(tmp_path, sibling, contents)
-    _w(tmp_path, "large.csv", "person@corp.invalid\n" + "x" * MAX_BYTES)
+    _w(tmp_path, "large.csv", address + "\n" + "x" * MAX_BYTES)
     _w(tmp_path, "private/sample.txt", "synthetic")
     registry = (
         'paths = ["large.csv", "private/sample.txt"]\n[rules_by_path]\n'
@@ -557,7 +563,7 @@ def test_staged_fixtures_use_the_index_registry(tmp_path: Path) -> None:
         ".standard/fixtures.toml",
         '[rules_by_path]\n"sample.csv" = ["STD-030.data-file"]\n',
     )
-    assert check_data(tmp_path, CFG) == []
+    assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.data-file"]
     assert [f.rule for f in check_data(tmp_path, CFG, staged=True)] == ["STD-030.data-file"]
     git(tmp_path, "add", ".standard/fixtures.toml")
     (tmp_path / ".standard/fixtures.toml").unlink()

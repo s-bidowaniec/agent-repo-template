@@ -12,6 +12,7 @@ import string
 import subprocess
 from collections.abc import Iterator
 from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -64,13 +65,14 @@ _EMPHASIS = re.compile(
     r"(?<!\*)(\*{1,3})(?![\s*])(.+?)(?<!\s)\3(?!\*)"
 )
 _TABLE_DELIMITER = re.compile(r":?-+:?")
+_ALIAS_ELEMENTS = {"a", "span", "div", "h1", "h2", "h3", "h4", "h5", "h6"}
 
 
 def _mask(text: str) -> str:
     return re.sub(r"[^\n]", " ", text)
 
 
-def _visible_markdown(text: str) -> str:
+def visible_markdown(text: str) -> str:
     """Blank fences and comments without moving source positions."""
     lines: list[str] = []
     fence = ""
@@ -200,9 +202,9 @@ def github_slug(heading: str, *, references: set[str] | None = None) -> str:
     return re.sub(r"[^\w\- ]", "", rendered).replace(" ", "-")
 
 
-def heading_anchors(text: str) -> set[str]:
-    """Return generated anchors, reserving every assigned slug."""
-    body = _visible_markdown(text)
+def heading_anchors(text: str, *, forge: str = "github") -> set[str]:
+    """Return generated heading anchors and explicit HTML aliases."""
+    body = visible_markdown(text)
     references = {_label_key(match[1]) for match, _, _ in _reference_definitions(body)}
     anchors: set[str] = set()
     next_suffix: dict[str, int] = {}
@@ -227,7 +229,33 @@ def heading_anchors(text: str) -> set[str]:
             suffix += 1
         anchors.add(slug)
         next_suffix[base] = suffix
-    return anchors
+    aliases = _AnchorAliases()
+    markup = "\n".join(line for line in body.splitlines() if not line.startswith(("    ", "\t")))
+    markup = _CODE.sub(lambda match: _mask(match[0]), markup)
+    aliases.feed(_ESCAPE.sub(lambda match: _mask(match[0]), markup))
+    if forge == "forgejo":
+        prefix = "user-content-"
+        return anchors | {
+            alias.removeprefix(prefix) for alias in aliases.names if alias.startswith(prefix)
+        }
+    return anchors | aliases.names
+
+
+class _AnchorAliases(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _ALIAS_ELEMENTS:
+            return
+        for key, value in attrs:
+            if (
+                value
+                and not any(char.isspace() for char in value)
+                and (key == "id" or (tag == "a" and key == "name"))
+            ):
+                self.names.add(value)
 
 
 def _link_parts(text: str, start: int, target: str) -> tuple[int, str, str]:
@@ -242,7 +270,7 @@ def _link_parts(text: str, start: int, target: str) -> tuple[int, str, str]:
 
 def iter_links(text: str) -> Iterator[tuple[int, str, str]]:
     """Yield source line, path and anchor for inline links and reference definitions."""
-    body = _visible_markdown(text)
+    body = visible_markdown(text)
     body = _CODE.sub(lambda match: _mask(match[0]), body)
     definitions = list(_reference_definitions(body))
     sections: list[str] = []
@@ -263,7 +291,8 @@ def iter_links(text: str) -> Iterator[tuple[int, str, str]]:
         yield _link_parts(body, start, target)
 
 
-def _tracked_paths(root: Path) -> set[Path]:
+def tracked_paths(root: Path) -> set[Path]:
+    """Return absolute paths named in the Git index."""
     run = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--cached"],
         capture_output=True,
@@ -272,10 +301,21 @@ def _tracked_paths(root: Path) -> set[Path]:
     return {root / os.fsdecode(name) for name in run.stdout.split(b"\0") if name}
 
 
+def local_target(root: Path, source: Path, link_path: str) -> Path | None:
+    """Resolve the lexical target of a local Markdown link."""
+    if _SCHEME.match(link_path) or link_path.startswith("//"):
+        return None
+    if not link_path:
+        return source
+    base = root if link_path.startswith("/") else source.parent
+    return Path(os.path.normpath(base / link_path.lstrip("/")))
+
+
 def check_tree(
     root: Path,
     *,
     use_git: bool = True,
+    forge: str = "github",
 ) -> list[str]:
     """Return one plain-text problem line per violated invariant."""
     root = root.resolve()
@@ -283,7 +323,7 @@ def check_tree(
     tracked: set[Path] | None = None
     if use_git:
         try:
-            tracked = _tracked_paths(root)
+            tracked = tracked_paths(root)
         except OSError as error:
             return [f"Git discovery failed (cannot run git): {error}"]
         except subprocess.CalledProcessError as error:
@@ -333,18 +373,14 @@ def check_tree(
             texts[path] = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             problems.append(f"{path.relative_to(root).as_posix()}: cannot read Markdown ({error})")
-    anchors = {path: heading_anchors(body) for path, body in texts.items()}
+    anchors = {path: heading_anchors(body, forge=forge) for path, body in texts.items()}
 
     for path, body in texts.items():
         relative = path.relative_to(root).as_posix()
         for line, link_path, anchor in iter_links(body):
-            if _SCHEME.match(link_path) or link_path.startswith("//"):
+            target = local_target(root, path, link_path)
+            if target is None:
                 continue
-            if link_path:
-                base = root if link_path.startswith("/") else path.parent
-                target = Path(os.path.normpath(base / link_path.lstrip("/")))
-            else:
-                target = path
             if failure := validate_target(target):
                 problems.append(f"{relative}:{line}: broken link -> {link_path!r} ({failure})")
             elif anchor and target in anchors and anchor not in anchors[target]:

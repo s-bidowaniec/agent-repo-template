@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       test-path:
-        description: Extra pytest selector for contract tests (validated, not executed as shell).
+        description: Standard contract directory or a selector in the required test manifest.
         required: false
         type: string
         default: tests/contract
@@ -25,6 +25,8 @@ jobs:
     name: python ${{ matrix.os }} ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      REPO_STANDARD_BASE: ${{ github.event.pull_request.base.sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,20 +35,28 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
+          version: "0.9.9"
           python-version: ${{ matrix.python }}
           enable-cache: true
           cache-suffix: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.python }}
       - run: uv sync --locked --all-packages
       - run: uv lock --check
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked ruff check --output-format=github .
-      - run: uv run --locked mypy
+      - run: uv run --locked repo-standard task lint-python
+      - run: uv run --locked repo-standard task typecheck-python
       - run: uv run --locked pytest -m "not slow and not live and not real"
-      - run: uv run --locked pytest ${{ inputs.test-path }} -m "not live and not real"
+      - run: uv run --locked repo-standard task contract-path -- "$TEST_PATH"
+        shell: bash
+        env:
+          TEST_PATH: ${{ inputs.test-path }}
+      - run: uv run --locked repo-standard task test-tiers
       - run: uv run --locked repo-standard task build
       - run: uv run --locked repo-standard task smoke
       - run: uv run --locked repo-standard docs --root .
       - run: uv run --locked repo-standard data --root .
+      - name: Run required repository checks
+        run: uv run --locked repo-standard task repo-checks

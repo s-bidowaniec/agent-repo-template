@@ -4,6 +4,12 @@
 # seed:     created once, then owned by the repository.
 schema_version = "repo-standard-manifest/1"
 
+# Exact files that may switch to semantic repository ownership through the Copier answer.
+ownable = [
+  "CONTRIBUTING.md", "docs/tdd.md", "docs/definition-of-ready.md", "docs/github-governance.md",
+  "schemas/cli-envelope.v1.schema.json", "schemas/log-record.v1.schema.json",
+]
+
 exact = [
   ".editorconfig", ".gitattributes", ".pre-commit-config.yaml", ".github/workflows/ci.yml",
   ".github/workflows/standard.yml", ".github/workflows/review.yml",
@@ -20,6 +26,7 @@ exact = [
 semantic = [
   "pyproject.toml", "Cargo.toml", "justfile", ".gitignore", ".repo-standard.toml", "AGENTS.md",
   "schemas/error-codes.local.json",
+  "just.local",
 ]
 seed = [
   "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/onboarding.md", "docs/glossary.md", "docs/claims.md",

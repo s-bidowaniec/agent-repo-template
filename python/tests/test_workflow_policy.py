@@ -43,6 +43,16 @@ def test_reusable_workflows_use_workflow_call() -> None:
         assert "workflow_call:" in path.read_text(), path.name
 
 
+def test_workflow_selectors_are_passed_as_arguments() -> None:
+    python_workflow = (ROOT / ".github/workflows/reusable-python.yml").read_text()
+    stage_workflow = (ROOT / ".github/workflows/reusable-stage.yml").read_text()
+    assert 'repo-standard task contract-path -- "$TEST_PATH"' in python_workflow
+    assert "TEST_PATH: ${{ inputs.test-path }}" in python_workflow
+    assert python_workflow.index("task contract-path") < python_workflow.index("task test-tiers")
+    assert 'repo-standard task stage-contract -- "$SELECTION"' in stage_workflow
+    assert "SELECTION: ${{ inputs.selection }}" in stage_workflow
+
+
 def test_caller_exposes_stable_aggregate_names() -> None:
     text = (ROOT / "template/.github/workflows/ci.yml.jinja").read_text()
     assert "name: quality / gate" in text

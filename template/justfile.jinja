@@ -21,7 +21,13 @@ hooks:
     uv run --locked pre-commit install
 
 # Baseline gates, in CI order.
-check: conformance fmt-check lint typecheck test contract doctest docs data secrets deny build smoke
+check: check-graph conformance fmt-check lint typecheck test contract doctest docs data secrets deny build smoke repo-checks
+
+check-graph:
+    uv run --locked repo-standard task check-graph
+
+repo-checks:
+    uv run --locked repo-standard task repo-checks
 
 fmt:
     uv run --locked ruff format .
@@ -37,14 +43,14 @@ fmt-check:
 @% endif %@
 
 lint:
-    uv run --locked ruff check .
+    uv run --locked repo-standard task lint-python
 @% if profile in ['rust', 'mixed'] %@
     cargo clippy --workspace --all-targets --locked -- -D warnings
 @% endif %@
     uv run --locked repo-standard task shellcheck
 
 typecheck:
-    uv run --locked mypy
+    uv run --locked repo-standard task typecheck-python
 
 test:
     uv run --locked pytest -m "not slow and not live and not real"
@@ -57,6 +63,17 @@ contract:
     cargo build --workspace --locked
 @% endif %@
     uv run --locked pytest tests/contract -m "not live and not real"
+    uv run --locked repo-standard task test-tiers
+
+collect-contracts:
+    uv run --locked repo-standard task collect-contracts
+
+required-contracts:
+    uv run --locked repo-standard task required-contracts
+
+[positional-arguments]
+stage-contract NAME:
+    uv run --locked repo-standard task stage-contract -- "$1"
 
 doctest:
 @% if profile in ['rust', 'mixed'] %@

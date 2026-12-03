@@ -92,6 +92,19 @@ listed exact paths. `language_paths` accepts globs and applies only to
 `STD-090.language`. Use the registry for deliberate synthetic fixtures and keep real data,
 credentials and private values out of the repository. Gitleaks runs independently.
 
+The default data check scans the Git index and working-tree files using the fixture registry
+from each respective view. `--staged` checks changed index entries for pre-commit.
+The scanner recognizes database sidecars and members of `.gdb` and `.zarr` directories.
+The root `uv.lock` and `Cargo.lock` retain their size exemption.
+
+Use a `[[fixtures]]` registration for content-bound allowances. Each entry declares an exact
+`path`, its `sha256`, `max_bytes`, `purpose`, and the specific `rules` to waive.
+Use `kind = "synthetic"` with a `generator` description or
+`kind = "public-test-asset"` with an HTTPS `source` and a `license`.
+The hash and size must match before the scanner applies the waiver.
+Only content-bound entries can waive the size rule. Secret filenames and private asset
+paths remain prohibited.
+
 ## GitHub adoption
 
 GitHub conformance lives in the exact-managed `.github/workflows/standard.yml`. If an existing
@@ -113,7 +126,11 @@ from the pinned GitHub release. The generated workflows use the server and API U
 Forgejo Actions. Set `forgejo_url` if a server URL fallback is needed. Set `forgejo_runner` to the
 label registered with Forgejo Actions. It defaults to `self-hosted` for all three workflows. The
 runner must have `uv` and gitleaks 8.21.2 on its PATH. The quality gate checks the gitleaks version
-and runs `uvx --from rust-just==1.43.1 just check`.
+and requires uv 0.9.9. The Linux quality job runs `uvx --no-config --from rust-just==1.43.1 just check`
+with the declared Python floor. Repositories with the Windows capability must provision a Windows
+runner with Bash, Git, the same pinned tools and applicable build dependencies. Set
+`forgejo_windows_runner` to its label. The default label is `windows`.
+Both jobs must succeed before the required quality status passes.
 
 When switching an existing Copier repository, run `just standard-update VERSION -d forge=forgejo`
 and pass the desired runner label and review policy as additional `-d KEY=VALUE` pairs.
@@ -135,6 +152,192 @@ base commit and `--bootstrap-maintainers "$REPO_OWNER"` for a base without CODEO
 command again if the PR head changes. Record the successful verdict for that head on the PR
 before merging, then require the Forgejo contexts once the workflows reach the protected branch.
 See [Branch protection](branch-protection.md#forgejo-profile).
+
+## Required repository checks
+
+Declare recipe names in `.repo-standard.toml` and define them in the repository's `justfile` or
+its imported `just.local`.
+
+```toml
+[checks]
+required = ["local-protocol", "local-resources"]
+```
+
+Give each recipe a unique `local-*` name and a command that runs without arguments on every
+enabled CI platform. Exit nonzero on failure. If a capability is unavailable, emit a line starting
+with `skip:` or exit 77. Either makes a required check fail.
+
+The rendered `just check` validates the recipe graph and invokes the required checks through
+`repo-checks`. For an existing repository, copy the `check-graph` and `repo-checks` recipes from
+a fresh render and add them to `check`, before and after the ordered standard dependencies,
+respectively. Copier preserves the repository-owned justfile during updates.
+
+GitHub calls `repo-standard task repo-checks` in the required OS matrix. An adopted repository with
+its own GitHub CI must add that command to each applicable matrix job and make its stable quality
+status depend on those jobs. Forgejo validates the graph before calling `just check`.
+The aggregate accepts only a successful result from every required job.
+
+## Test tiers
+
+The default test suite and `tests/contract` still run. Add named selectors to
+`.repo-standard.toml` when you need extra collection, required execution, or manual dispatch.
+
+```toml
+[test_tiers]
+roots = ["tests", "stage_contracts"]
+
+[[test_tiers.selections]]
+name = "stage-index"
+mode = "collect"
+selectors = ["stage_contracts"]
+
+[[test_tiers.selections]]
+name = "protocol-readback"
+mode = "required"
+selectors = ["tests/test_protocol.py::test_readback"]
+producers = ["example_tool"]
+
+[[test_tiers.selections]]
+name = "native-publication"
+mode = "stage"
+selectors = ["stage_contracts/test_native.py"]
+platforms = ["windows"]
+group = "native-tests"
+environment = { EXAMPLE_OFFLINE = "1" }
+```
+
+Selectors can name a directory, a Python test file, or a pytest node within a file. Each selection
+runs with the locked runtime and optional dependency group. Required producer modules must import
+before pytest starts. Collection with zero tests fails. Required and stage execution also fail if
+pytest reports a skipped or expected-failure case. Use named Linux and Windows selections when
+platform cases differ.
+
+`just contract` collects declared cases before running the named required cases.
+For an existing justfile, append `uv run --locked repo-standard task test-tiers` to the
+`contract` recipe. Use `just collect-contracts` for collection evidence alone and
+`just stage-contract NAME` for an explicitly selected stage. GitHub's `ci` workflow
+and Forgejo's `quality` workflow accept the same declared stage name in a manual dispatch.
+The existing `test-full`, `test-live` and `test-real` tasks remain explicit entry points.
+
+## Installed-artifact checks
+
+`just build` builds an sdist and wheel with the calling Python interpreter and records both
+digests in `dist/.repo-standard-build.json`. `just smoke` requires this receipt, verifies the
+artifacts and checkout against it, then installs the selected wheel in a separate venv.
+An explicit `repo-standard task smoke -- dist/NAME.whl` must match the receipt.
+Smoke installs locked registry wheels without source builds. An explicitly commit-pinned
+Git runtime dependency can still build from its locked source.
+
+To check installed resources or an installed API, declare a repository-owned Python script
+and any fixture inputs it takes as positional arguments.
+
+```toml
+[smoke]
+script = "tools/check_installed.py"
+fixtures = ["tests/fixtures/example.json"]
+```
+
+The script runs under `python -I` from outside the checkout after the harness verifies module
+ownership and installed distribution metadata. It receives absolute fixture paths.
+Use `importlib.resources` for packaged resources. The GitHub release workflow runs smoke
+before recording checksums.
+
+## Product contract evidence
+
+Use the assertions in `repo_standard.contract_checks` from repository-owned pytest tests.
+`run_cli_case` and `assert_cli_parity` exercise real entry points and check strict UTF-8 JSON,
+the repository's envelope and log schemas, and the managed catalog plus local error codes.
+Declare an expected retry outcome and a reason when a particular occurrence differs from
+the catalog's retry default.
+
+Use an independent filesystem reader for publication evidence and an independent process
+probe for worker closure. The helpers check refusal without changes, one successful writer
+under contention, the winning artifact's bytes, worker disposition, observed native status,
+descendant closure, and absence of publication on worker refusal. Product tests supply
+their own native primitives, path scenarios, and memory readings.
+
+```toml
+[contract_evidence]
+cli = ["cli-wire"]
+paths = ["path-refusal"]
+publication = ["publish-linux", "publish-windows"]
+worker = ["worker-linux", "worker-windows"]
+```
+
+Each listed selection must be required and collectively cover every enabled CI OS for its
+contract. The runner reports the tested Git head and OS alongside execution.
+
+For existing product schemas or policy documents, set Copier's `repo_owned_files` answer
+with the eligible paths you own. Copier preserves their bytes through updates and conformance
+validates them as repository-owned documents or Draft 2020-12 schemas. Choices include the CLI
+envelope and log schemas, contributing guide, TDD guide, Definition of Ready, and governance guide.
+The base error catalog stays managed. Keep domain error-code extensions in
+`schemas/error-codes.local.json`. Release updates retain the recorded ownership selection.
+
+### Windows runner qualification
+
+Use a real Windows runner with the supported filesystem and the declared Python floor to
+record the required status from the same head. Verify wheel and resource provenance under
+`-I`, then run restricted stage dispatch and the named Windows selectors. Native product
+qualification includes junction and reparse refusal, sharing conflicts and cleanup,
+exclusive directory publication with independent readback, and Job Object cancellation
+and timeout with a live descendant and native memory readings. Portable synthetic tests
+exercise the assertion logic and argument handling for those cases.
+
+## Documentation navigation
+
+The docs check validates tracked Markdown destinations and anchors. It also checks that
+`docs/adr/README.md` lists each numbered decision once under its actual number and that
+`llms.txt` has a list link for every Markdown file under `docs/` and the planning index when present.
+On GitHub, use `<a id="old-heading"></a>` to preserve incoming links when renaming headings.
+The checker also recognizes `id` on spans, divs and HTML headings, and `name` on anchors.
+On Forgejo, use `<a id="user-content-old-heading"></a>` and link to `#old-heading`.
+Forgejo rewrites the link fragment and preserves the explicit ID as written.
+[Forgejo Markdown post-processing](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/modules/markup/html.go)
+
+Configure other ADR and navigation paths or opt in to work-plan checks in
+`.repo-standard.toml`. An archive index stands for Markdown documents under its own directory.
+
+```toml
+[documentation]
+adr_index = "docs/adr/README.md"
+adr_number_header = "ADR"
+archive_indexes = ["docs/archive/README.md"]
+llms_indexes = ["src/example_tool/AGENTS.md"]
+
+[documentation.work_plan]
+plan = "planning/work.md"
+index = "docs/index.md"
+plan_headers = ["Task", "Ticket"]
+index_headers = ["Key", "Issue"]
+evidence_headers = ["State", "Selection"]
+paths_header = "Paths"
+executed_states = ["executed-local", "executed-ci"]
+collected_states = ["collected"]
+reference_states = ["planned", "historical", "external"]
+```
+
+The first declared header in each table holds the work key. When evidence columns are
+configured, use comma-separated selection names from `test_tiers`. Executed states require
+required or stage selections and collected states require collection selections.
+Use backticks around repository-relative paths in the optional paths column.
+Reference states can cite future, historical, or external evidence without claiming current execution.
+
+## Python lint and type-check debt
+
+The standard runs the pinned Ruff and mypy checks with zero allowances by default. To adopt a
+legacy repository with existing findings, set `python_ratchet = true` in `[checks]` and update its
+`lint` and `typecheck` recipes to invoke the rendered `lint-python` and `typecheck-python` tasks.
+Keep any existing Rust, shell, or repository checks in those recipes.
+
+Run `repo-standard task lint-python -- fingerprints` and
+`repo-standard task typecheck-python -- fingerprints` to enumerate individual findings.
+Review the fingerprints and record approved entries in `.standard/baseline.json`.
+Each entry applies to one diagnostic from the pinned tool and an unchanged function, class,
+or module scope. CI rejects baseline expansion against the Git merge base.
+Use `REPO_STANDARD_BASE` with a fetched base ref to reproduce the CI comparison locally.
+The ratchet verifies the enabled Ruff rules and that both tools cover the declared Python
+source layout. Missing tools, unreadable Git state, and malformed diagnostic reports fail the gate.
 
 ## Updating an existing repository
 

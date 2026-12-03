@@ -81,6 +81,12 @@ _skip_if_exists:
   - .github/CODEOWNERS
   # A repository that keeps its own CI must also carry a conformance exception for drift.
   - "@% if repo_owned_ci %@/.github/workflows/ci.yml@% endif %@"
+  - "@% if 'CONTRIBUTING.md' in repo_owned_files %@/CONTRIBUTING.md@% endif %@"
+  - "@% if 'docs/tdd.md' in repo_owned_files %@/docs/tdd.md@% endif %@"
+  - "@% if 'docs/definition-of-ready.md' in repo_owned_files %@/docs/definition-of-ready.md@% endif %@"
+  - "@% if 'docs/github-governance.md' in repo_owned_files %@/docs/github-governance.md@% endif %@"
+  - "@% if 'schemas/cli-envelope.v1.schema.json' in repo_owned_files %@/schemas/cli-envelope.v1.schema.json@% endif %@"
+  - "@% if 'schemas/log-record.v1.schema.json' in repo_owned_files %@/schemas/log-record.v1.schema.json@% endif %@"
   - tools/check_docs.py
   - tools/check_no_data.py
 
@@ -112,6 +118,11 @@ forgejo_runner:
   when: "@{ forge == 'forgejo' }@"
   help: Runner label for the Forgejo Actions workflows
   default: self-hosted
+forgejo_windows_runner:
+  type: str
+  when: "@{ forge == 'forgejo' and 'windows' in capabilities }@"
+  help: Runner label for the required Windows quality job
+  default: windows
 adopt_existing:
   type: bool
   help: Adopt into an existing repository (no seed package, crate, justfile, README or ADR is created)
@@ -121,6 +132,18 @@ repo_owned_ci:
   when: "@{ forge == 'github' }@"
   help: Preserve an existing GitHub ci.yml covered by a managed-file drift exception
   default: false
+repo_owned_files:
+  type: str
+  multiselect: true
+  help: Preserve product-owned protocol schemas and policy documents at these paths
+  choices:
+    - CONTRIBUTING.md
+    - docs/tdd.md
+    - docs/definition-of-ready.md
+    - docs/github-governance.md
+    - schemas/cli-envelope.v1.schema.json
+    - schemas/log-record.v1.schema.json
+  default: []
 project_slug:
   type: str
   help: Repository name (lowercase ASCII, hyphens)

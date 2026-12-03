@@ -4,6 +4,28 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+### Added
+
+- Declare required repository recipes in `checks.required`. The shared quality gates
+  validate the Just graph and fail when a required recipe is missing, fails, or reports a skip.
+  Forgejo includes a required Windows quality job when the Windows capability is enabled.
+- Declare test collection, required execution, and manually dispatched stages in
+  `test_tiers`, with confined selectors, per-OS applicability, dependency groups, and
+  producer checks.
+- Build records the current sdist and wheel. Smoke verifies their digests, installs locked
+  runtime dependencies in a fresh venv, and checks distribution metadata, module ownership,
+  and optional installed resources outside the checkout.
+- Documentation checks recognize explicit HTML anchor aliases, require unique numbered ADRs
+  and index rows, verify `llms.txt` coverage, and validate optional work-plan evidence tables.
+- Data checks scan both the Git index and the working tree, recognize database sidecars
+  and data directory families, and verify fixture hashes and provenance.
+- An opt-in Ruff and mypy ratchet compares individual diagnostics with the protected merge
+  base and requires clean diagnostics in changed scopes.
+- Contract test helpers verify emitted CLI schemas, error codes, exit status, conditional
+  retries, path refusal, publication readback, and worker closure.
+- Copier can preserve repository-owned protocol schemas and policy docs at selected managed
+  paths while conformance continues to validate the files.
+
 ## [1.0.0rc13] - 2026-12-03
 
 ### Added
