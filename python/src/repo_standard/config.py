@@ -66,6 +66,15 @@ def _required_checks(checks: object) -> tuple[str, ...]:
     return tuple(required)
 
 
+def _capabilities(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(cap, str) for cap in value):
+        raise ConfigError("capabilities in .repo-standard.toml must be a list of strings")
+    unknown = [cap for cap in value if cap not in CAPABILITIES]
+    if unknown:
+        raise ConfigError(f"unknown capabilities: {unknown}")
+    return tuple(value)
+
+
 def load_config(root: Path) -> RepoConfig:
     """Read and validate ``.repo-standard.toml`` under ``root``."""
     path = root / ".repo-standard.toml"
@@ -92,11 +101,10 @@ def load_config(root: Path) -> RepoConfig:
     if review_policy not in REVIEW_POLICIES:
         msg = f"review_policy must be one of {REVIEW_POLICIES}"
         raise ConfigError(msg)
-    caps = tuple(str(c) for c in data.get("capabilities", []))
-    unknown = [c for c in caps if c not in CAPABILITIES]
-    if unknown:
-        msg = f"unknown capabilities: {unknown}"
-        raise ConfigError(msg)
+    caps = _capabilities(data.get("capabilities", []))
+    mcp_prefix = data.get("mcp_prefix", "")
+    if not isinstance(mcp_prefix, str):
+        raise ConfigError("mcp_prefix in .repo-standard.toml must be a string")
     checks = data.get("checks", {})
     required_checks = _required_checks(checks)
     namespaces = data.get("namespaces")
@@ -111,7 +119,7 @@ def load_config(root: Path) -> RepoConfig:
         visibility=str(data.get("visibility", "private")),
         license_profile=str(data.get("license_profile", "")),
         env_prefix=str(data.get("env_prefix", "")),
-        mcp_prefix=str(data.get("mcp_prefix", "")),
+        mcp_prefix=mcp_prefix,
         agents_max_lines=int(data.get("agents_max_lines", 120)),
         baseline_path=str(checks.get("legacy_baseline", ".standard/baseline.json")),
         exceptions_path=str(checks.get("exceptions", ".standard/exceptions.toml")),

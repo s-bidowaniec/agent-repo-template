@@ -149,7 +149,7 @@ def check_drift(root: Path) -> list[Finding]:
 
 
 def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> list[Finding]:
-    """Check that the profile, forge, review policy, version and source pin match the answers."""
+    """Check that repository settings, version and source pins match the answers."""
     if not answers:
         return []
     wanted = str(answers.get("standard_version", ""))
@@ -162,6 +162,7 @@ def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> 
             sorted(cfg.capabilities),
             sorted(answers.get("capabilities", cfg.capabilities)),
         ),
+        ("mcp-prefix", "mcp_prefix", cfg.mcp_prefix, answers.get("mcp_prefix", cfg.mcp_prefix)),
         ("forge", "forge", cfg.forge, answers.get("forge", DEFAULT_FORGE)),
         (
             "review-policy",
@@ -198,7 +199,7 @@ def check_version_sync(root: Path, cfg: RepoConfig, answers: dict[str, Any]) -> 
 
 
 def _stale_pin(rule: str, path: str, message: str) -> Finding:
-    details = {"review-policy": "review_policy", "pin": "rev"}
+    details = {"mcp-prefix": "mcp_prefix", "review-policy": "review_policy", "pin": "rev"}
     return Finding(
         f"STD-001.{rule}-mismatch",
         path,

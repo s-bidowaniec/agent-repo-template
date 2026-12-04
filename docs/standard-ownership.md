@@ -119,6 +119,31 @@ Copier remembers the answer and preserves the existing file. Keep its reusable-w
 current and remove any duplicate conformance job and corresponding `needs` entry from the
 custom CI. The managed `standard.yml` supplies the `standard / conformance` required check.
 
+## Rust build toolchain and MSRV
+
+The managed `rust-toolchain.toml` and the reusable GitHub Rust workflow use Rust 1.96.0.
+Conformance checks the managed toolchain against the pinned template. The reusable audit
+runs cargo-deny 0.20.2 with the same version of Rust. Install cargo-deny 0.20.2 for local
+`just deny` runs and for self-hosted runners that run that recipe.
+
+Clippy reads the MSRV (minimum supported Rust version) from each crate's
+`package.rust-version` in `Cargo.toml`. New crates inherit the workspace default of 1.88.
+Existing Cargo manifests are repository-owned. A repository that promises support for an
+older compiler should test that compiler separately. Managed CI builds and tests with the
+shared build pin.
+
+## Linux ARM64 runners
+
+Register a Forgejo runner label for the architecture and select it with `forgejo_runner`.
+Use the Linux ARM64 archives for pinned binaries, including gitleaks. GitHub repositories
+that need ARM64 jobs can add a separate repository-owned workflow.
+
+Check dependency wheels for the target Python and architecture. Fiona 1.10.1 has no Linux
+aarch64 wheel. A repository that needs that release on Linux ARM64 can pin the upstream
+release source and build against system GDAL. Record the source revision, GDAL version
+and build prerequisites in the repository's setup documentation and test that build on ARM64.
+See the [Fiona 1.10.1 release files](https://pypi.org/project/fiona/1.10.1/#files).
+
 ## Forgejo adoption
 
 Set `forge=forgejo` in Copier for a private Forgejo repository. The public standard still comes
@@ -357,6 +382,17 @@ Missing tools, unreadable Git state, reduced scope, and malformed diagnostic rep
 The update command resolves the requested release and synchronizes the Copier answers,
 `.repo-standard.toml`, the version in `AGENTS.md`, the source revision in `pyproject.toml` and
 `uv.lock`. Run it in a clean worktree and review the resulting diff.
+
+The update stops before running Copier if stored capabilities or the stored MCP prefix
+differ from `.repo-standard.toml` and the corresponding answer was omitted. It also
+refuses overrides that would remove a capability or clear or replace an MCP prefix still
+declared in `.repo-standard.toml`.
+
+To deliberately remove a capability or change a prefix, first commit the corresponding
+edit to `.repo-standard.toml`, then pass the full new capability list or prefix with
+`-d`. Use `-d 'capabilities=[]'` to remove all capabilities and `-d mcp_prefix=` to
+clear the prefix. Conformance reports differences between the declared settings and the
+recorded answers until the update synchronizes them.
 
 If the repository's existing justfile has the older `standard-update VERSION:` recipe, use the
 update command from the trusted target release. Set `STANDARD_SOURCE` and `STANDARD_SHA` as above

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ from copier import run_copy, run_update
 from helpers import SHA, git, make_template, render
 from repo_standard import tasks
 from repo_standard.cli import main
-from repo_standard.config import load_answers, load_config
+from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.drift import check_drift, check_version_sync
 
 pytestmark = pytest.mark.slow
@@ -366,3 +367,243 @@ def test_update_answers_and_semantic_settings(
     findings = check_version_sync(dst, cfg, updated)
     assert [f.path for f in findings] == ["uv.lock"]
     assert "just standard-update" in findings[0].message
+
+
+@pytest.mark.parametrize("capabilities", ['["windows", "mcp"]', '["windows", "mcp", "windows"]'])
+def test_update_canonicalizes_capability_overrides(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capabilities: str,
+) -> None:
+    dst, source, _, new_sha = release_update
+
+    def run(argv: list[str], cwd: Path) -> int:
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, source, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", ["-d", f"capabilities={capabilities}"]) == 0
+    answers = load_answers(dst)
+    cfg = load_config(dst)
+    assert answers["capabilities"] == list(cfg.capabilities) == ["mcp", "windows"]
+    assert cfg.standard_version == "1.0.0rc2"
+    assert check_version_sync(dst, cfg, answers) == []
+
+
+def test_update_preflights_invalid_semantic_file(
+    release_update: tuple[Path, str, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    dst, _, _, _ = release_update
+    (dst / "pyproject.toml").write_text("[tool.uv.sources\n")
+    git(dst, "commit", "-qam", "Record malformed TOML")
+
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 4
+    assert "pyproject.toml" in capsys.readouterr().err
+    assert git(dst, "status", "--porcelain") == ""
+
+
+def test_update_reports_lock_failure_after_copier(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dst, _, _, _ = release_update
+
+    def run(argv: list[str], cwd: Path) -> int:
+        if argv == ["uv", "lock"]:
+            return 1
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 1
+    assert load_config(dst).standard_version == "1.0.0rc2"
+    error = capsys.readouterr().err
+    assert "uv lock" in error
+    assert "Inspect git status and git diff before retrying" in error
+
+
+@pytest.mark.parametrize(
+    ("answers", "flag"),
+    [
+        ({}, '-d \'capabilities=["mcp", "windows"]\''),
+        (
+            {"capabilities": ["windows", "native"], "mcp_prefix": "demo"},
+            '-d \'capabilities=["mcp", "windows"]\'',
+        ),
+        ({"capabilities": ["mcp", "windows"], "mcp_prefix": ""}, "-d mcp_prefix=demo"),
+        ({"capabilities": ["mcp", "windows"], "mcp_prefix": "other"}, "-d mcp_prefix=demo"),
+    ],
+)
+def test_sync_refuses_to_drop_declared_namespaces(
+    tmp_path: Path, answers: dict[str, object], flag: str
+) -> None:
+    config = tmp_path / ".repo-standard.toml"
+    declared = (
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\n'
+        'standard_version = "1.0.0rc1"\ncapabilities = ["mcp", "windows"]\nmcp_prefix = "demo"\n'
+    )
+    config.write_text(declared)
+    (tmp_path / ".copier-answers.yml").write_text(yaml.safe_dump(answers))
+    with pytest.raises(ConfigError) as error:
+        tasks.sync_semantic_pins(tmp_path, "1.0.0rc2", SHA)
+    assert flag in str(error.value)
+    assert config.read_text() == declared
+
+
+def test_update_preflights_stale_namespace_answers(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dst, source, _, new_sha = release_update
+    config = dst / ".repo-standard.toml"
+    config.write_text(
+        config.read_text()
+        .replace("capabilities = []", 'capabilities = ["mcp"]')
+        .replace('mcp_prefix = ""', 'mcp_prefix = "demo"')
+    )
+    git(dst, "commit", "-qam", "Declare MCP capability")
+
+    commands: list[list[str]] = []
+
+    def run(argv: list[str], cwd: Path) -> int:
+        commands.append(argv)
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, source, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 4
+    error = capsys.readouterr().err
+    assert "-d 'capabilities=[\"mcp\"]'" in error
+    assert "-d mcp_prefix=demo" in error
+    assert commands == []
+    assert git(dst, "status", "--porcelain") == ""
+
+    overrides = shlex.split(error.split("Rerun with ", 1)[1].split(". For an intentional", 1)[0])
+    assert tasks.task_standard_update(dst, "1.0.0rc2", overrides) == 0
+    assert commands[-1] == ["uv", "lock"]
+    answers = load_answers(dst)
+    cfg = load_config(dst)
+    assert answers["capabilities"] == list(cfg.capabilities) == ["mcp"]
+    assert answers["mcp_prefix"] == cfg.mcp_prefix == "demo"
+    assert check_version_sync(dst, cfg, answers) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "original", "replacement", "answer"),
+    [
+        ("capabilities", '["mcp"]', "[]", []),
+        ("mcp_prefix", '"demo"', '""', ""),
+        ("mcp_prefix", '"demo"', '"other"', "other"),
+    ],
+)
+def test_update_requires_committed_namespace_change_and_explicit_answer(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+    original: str,
+    replacement: str,
+    answer: str | list[str],
+) -> None:
+    dst, source, _, new_sha = release_update
+    config = dst / ".repo-standard.toml"
+    answers_path = dst / ".copier-answers.yml"
+    answers = load_answers(dst)
+    declared = 'capabilities = ["mcp"]\nmcp_prefix = "demo"'
+    config.write_text(
+        config.read_text()
+        .replace("capabilities = []", declared.splitlines()[0])
+        .replace('mcp_prefix = ""', declared.splitlines()[1])
+    )
+    answers_path.write_text(
+        yaml.safe_dump(answers | {"capabilities": ["mcp"], "mcp_prefix": "demo"})
+    )
+    git(dst, "commit", "-qam", "Record MCP settings")
+
+    commands: list[list[str]] = []
+
+    def run(argv: list[str], cwd: Path) -> int:
+        commands.append(argv)
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, source, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    overrides = ["-d", f"{field}={replacement if isinstance(answer, list) else answer}"]
+    assert tasks.task_standard_update(dst, "1.0.0rc2", overrides) == 4
+    assert "commit the change to .repo-standard.toml first" in capsys.readouterr().err
+
+    config.write_text(
+        config.read_text().replace(f"{field} = {original}", f"{field} = {replacement}")
+    )
+    git(dst, "commit", "-qam", "Change declared settings")
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 4
+    assert f"Rerun with -d {shlex.quote(overrides[1])}." in capsys.readouterr().err
+    assert commands == []
+    assert git(dst, "status", "--porcelain") == ""
+
+    assert tasks.task_standard_update(dst, "1.0.0rc2", overrides) == 0
+    updated = load_answers(dst)
+    cfg = load_config(dst)
+    assert updated[field] == cfg.raw[field] == answer
+    assert check_version_sync(dst, cfg, updated) == []
+    assert not list(dst.rglob("*.rej"))
+
+
+@pytest.mark.parametrize(
+    ("config", "args", "message"),
+    [
+        ("capabilities = [", [], ".repo-standard.toml is not valid TOML"),
+        (
+            'capabilities = "mcp"',
+            [],
+            "capabilities in .repo-standard.toml must be a list of strings",
+        ),
+        ("capabilities = [1]", [], "capabilities in .repo-standard.toml must be a list of strings"),
+        ("mcp_prefix = 42", [], "mcp_prefix in .repo-standard.toml must be a string"),
+        ("", ["-d", "capabilities=mcp"], "pass capabilities as a list"),
+        ("", ["-d", "capabilities=[mcp"], "pass capabilities as a list"),
+    ],
+)
+def test_update_reports_invalid_namespace_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str, args: list[str], message: str
+) -> None:
+    (tmp_path / ".repo-standard.toml").write_text(
+        f'schema_version = "repo-standard-config/1"\nprofile = "python"\n{config}\n'
+    )
+    (tmp_path / ".copier-answers.yml").write_text("_src_path: https://example.org/template.git\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "Declare test configuration")
+    assert tasks.task_standard_update(tmp_path, "1.0.0rc2", args) == 4
+    assert f"standard-update: {message}" in capsys.readouterr().err
+
+
+def test_update_reports_missing_answers_before_namespace_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / ".repo-standard.toml").write_text(
+        'schema_version = "repo-standard-config/1"\nprofile = "python"\ncapabilities = ["mcp"]\n'
+    )
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "Declare MCP before adoption")
+    assert tasks.task_standard_update(tmp_path, "1.0.0rc2", []) == 5
+    assert capsys.readouterr().err == (
+        "standard-update: .copier-answers.yml is missing or empty. "
+        "Adopt the repository with Copier first.\n"
+    )

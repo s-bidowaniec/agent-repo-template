@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -10,8 +12,11 @@ import tomllib
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 import tomlkit
+import yaml
+from tomlkit.exceptions import TOMLKitError
 
 from repo_standard.artifacts import build_python, smoke_python
 from repo_standard.config import (
@@ -118,10 +123,75 @@ def parse_ls_remote(output: str, wanted: str) -> str | None:
     return peeled or plain
 
 
-def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
-    """Sync release pins and policy fields in repository-owned files."""
-    answers = load_answers(root)
-    changed: list[str] = []
+def _validate_namespace_update(
+    root: Path, answers: dict[str, Any], overrides: dict[str, Any]
+) -> None:
+    effective = answers.get("capabilities", [])
+    if not isinstance(effective, list) or not all(isinstance(cap, str) for cap in effective):
+        raise ConfigError("pass capabilities as a list, for example -d 'capabilities=[mcp]'")
+    effective_prefix = answers.get("mcp_prefix", "")
+    if not isinstance(effective_prefix, str):
+        raise ConfigError("mcp_prefix in .copier-answers.yml must be a string")
+    if not (root / ".repo-standard.toml").is_file():
+        return
+
+    declared = load_config(root)
+    suggested = []
+    effective_capabilities = set(effective)
+    capabilities = set(declared.capabilities)
+    override_capabilities = overrides.get("capabilities")
+    if (
+        isinstance(override_capabilities, list)
+        and all(isinstance(cap, str) for cap in override_capabilities)
+        and set(override_capabilities) == effective_capabilities
+    ):
+        capabilities.update(effective_capabilities)
+    if capabilities != effective_capabilities:
+        suggested.append(f"-d {shlex.quote('capabilities=' + json.dumps(sorted(capabilities)))}")
+    prefix = declared.mcp_prefix
+    if effective_prefix != prefix and (prefix or overrides.get("mcp_prefix") != effective_prefix):
+        suggested.append(f"-d {shlex.quote('mcp_prefix=' + prefix)}")
+    if suggested:
+        flags = " ".join(suggested)
+        raise ConfigError(
+            "Copier answers would change capabilities or mcp_prefix declared in "
+            f".repo-standard.toml. Rerun with {flags}. For an intentional removal or rename, "
+            "commit the change to .repo-standard.toml first and pass the new answers."
+        )
+
+
+def _semantic_overrides(extra: list[str]) -> dict[str, Any]:
+    overrides: dict[str, Any] = {}
+    for arg in extra[1::2]:
+        key, _, value = arg.partition("=")
+        if key == "capabilities":
+            try:
+                overrides[key] = yaml.safe_load(value)
+            except yaml.YAMLError as exc:
+                raise ConfigError(
+                    "pass capabilities as a list, for example -d 'capabilities=[mcp]'"
+                ) from exc
+        elif key in ("profile", "mcp_prefix", "forge", "review_policy"):
+            overrides[key] = value
+    return overrides
+
+
+def _sync_dependency_pin(doc: tomlkit.TOMLDocument, sha: str) -> None:
+    sources: dict[str, Any] = doc
+    for key in ("tool", "uv", "sources"):
+        table = sources.get(key, {})
+        if not isinstance(table, dict):
+            raise ConfigError(f"expected a TOML table for {key} in pyproject.toml")
+        sources = table
+    pin = sources.get("repo-standard")
+    if isinstance(pin, dict) and "git" in pin:
+        pin["rev"] = sha
+
+
+def _semantic_pin_updates(
+    root: Path, wanted: str, sha: str, answers: dict[str, Any]
+) -> dict[str, str]:
+    updates: dict[str, str] = {}
     for rel in (".repo-standard.toml", "AGENTS.md", "pyproject.toml"):
         path = root / rel
         if not path.is_file():
@@ -130,23 +200,35 @@ def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
         if rel == "AGENTS.md":
             new = AGENTS_VERSION.sub(wanted, text)
         else:
-            doc = tomlkit.parse(text)
+            try:
+                doc = tomlkit.parse(text)
+            except TOMLKitError as exc:
+                raise ConfigError(f"{rel} is not valid TOML: {exc}") from exc
             if rel == ".repo-standard.toml":
                 doc["standard_version"] = wanted
-                for field in ("profile", "capabilities"):
+                for field in ("profile", "capabilities", "mcp_prefix"):
                     if field in answers:
                         doc[field] = answers[field]
                 doc["forge"] = answers.get("forge", DEFAULT_FORGE)
                 doc["review_policy"] = answers.get("review_policy", DEFAULT_REVIEW_POLICY)
             else:
-                source = doc.get("tool", {}).get("uv", {}).get("sources", {}).get("repo-standard")
-                if isinstance(source, dict) and "git" in source:
-                    source["rev"] = sha
+                _sync_dependency_pin(doc, sha)
             new = doc.as_string()
         if new != text:
-            path.write_text(new, encoding="utf-8")
-            changed.append(rel)
-    return changed
+            updates[rel] = new
+    return updates
+
+
+def sync_semantic_pins(
+    root: Path, wanted: str, sha: str, *, namespace_overrides: dict[str, Any] | None = None
+) -> list[str]:
+    """Sync release pins and policy fields in repository-owned files."""
+    answers = load_answers(root)
+    _validate_namespace_update(root, answers, namespace_overrides or {})
+    updates = _semantic_pin_updates(root, wanted, sha, answers)
+    for rel, text in updates.items():
+        (root / rel).write_text(text, encoding="utf-8")
+    return list(updates)
 
 
 def _validate_update_args(wanted: str, extra: list[str]) -> None:
@@ -162,6 +244,17 @@ def _validate_update_args(wanted: str, extra: list[str]) -> None:
             raise ValueError(f"{key} is set by the release tag")
 
 
+def _recorded_update_source(answers: dict[str, Any]) -> str:
+    if not answers:
+        raise ConfigError(
+            ".copier-answers.yml is missing or empty. Adopt the repository with Copier first."
+        )
+    source = answers.get("_src_path")
+    if not isinstance(source, str) or not source.startswith("https://"):
+        raise ConfigError("the recorded template source is not an https URL")
+    return source
+
+
 def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'; refreshes the SHA pin."""
     try:
@@ -175,12 +268,37 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     if status.returncode or status.stdout.strip():
         sys.stderr.write("standard-update requires a clean Git worktree\n")
         return 4
-    source = str(load_answers(root).get("_src_path", ""))
-    if not source.startswith("https://"):
-        sys.stderr.write(
-            "the recorded template source is not an https URL; cannot resolve the release\n"
-        )
+    try:
+        answers = load_answers(root)
+        source = _recorded_update_source(answers)
+    except (ConfigError, OSError, UnicodeError, yaml.YAMLError) as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
         return 5
+    try:
+        overrides = _semantic_overrides(extra)
+        effective_answers = answers | overrides
+        _validate_namespace_update(root, effective_answers, overrides)
+    except (OSError, TypeError, ValueError) as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 4
+    return _apply_standard_update(root, wanted, extra, source, effective_answers, overrides)
+
+
+def _report_incomplete_update(step: str, detail: str) -> None:
+    sys.stderr.write(
+        f"standard-update: {step} failed ({detail}). The worktree may contain a partial update. "
+        "Inspect git status and git diff before retrying.\n"
+    )
+
+
+def _apply_standard_update(
+    root: Path,
+    wanted: str,
+    extra: list[str],
+    source: str,
+    effective_answers: dict[str, Any],
+    overrides: dict[str, Any],
+) -> int:
     remote = subprocess.run(
         ["git", "ls-remote", "--tags", source, f"v{wanted}*"],
         capture_output=True,
@@ -191,6 +309,11 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     if remote.returncode or not sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
         sys.stderr.write(f"cannot resolve tag v{wanted} in the template repository\n")
         return 5
+    try:
+        _semantic_pin_updates(root, wanted, sha, effective_answers)
+    except (ConfigError, OSError, TOMLKitError, UnicodeError) as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 4
     argv = [
         "uvx",
         "--from",
@@ -206,12 +329,25 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
         "-d",
         f"standard_version={wanted}",
     ]
-    code = _run(argv, root)
-    if code:
-        return code
-    for rel in sync_semantic_pins(root, wanted, sha):
-        sys.stdout.write(f"updated standard settings in {rel}\n")
-    return _run(["uv", "lock"], root) if (root / "pyproject.toml").is_file() else 0
+    step = "Copier update"
+    try:
+        code = _run(argv, root)
+        if code:
+            _report_incomplete_update(step, f"exit {code}")
+            return code
+        step = "semantic pin sync after Copier"
+        changed = sync_semantic_pins(root, wanted, sha, namespace_overrides=overrides)
+        for rel in changed:
+            sys.stdout.write(f"updated standard settings in {rel}\n")
+        if (root / "pyproject.toml").is_file():
+            step = "uv lock after Copier"
+            code = _run(["uv", "lock"], root)
+            if code:
+                _report_incomplete_update(step, f"exit {code}")
+    except (OSError, TOMLKitError, TypeError, ValueError, yaml.YAMLError) as exc:
+        _report_incomplete_update(step, str(exc))
+        return 4
+    return code
 
 
 def task_wt_gc(root: Path) -> int:
