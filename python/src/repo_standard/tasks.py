@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -10,8 +12,10 @@ import tomllib
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 import tomlkit
+import yaml
 
 from repo_standard.artifacts import build_python, smoke_python
 from repo_standard.config import (
@@ -118,9 +122,51 @@ def parse_ls_remote(output: str, wanted: str) -> str | None:
     return peeled or plain
 
 
+def _validate_namespace_update(root: Path, answers: dict[str, Any]) -> None:
+    config = root / ".repo-standard.toml"
+    if not config.is_file():
+        return
+    declared = tomllib.loads(config.read_text(encoding="utf-8"))
+    capabilities = declared.get("capabilities", [])
+    prefix = declared.get("mcp_prefix", "")
+    suggested = []
+    effective = answers.get("capabilities", [])
+    if not isinstance(effective, list) or not all(isinstance(cap, str) for cap in effective):
+        raise ConfigError("pass capabilities as a list, for example -d 'capabilities=[mcp]'")
+    if set(capabilities) - set(effective):
+        preserved = sorted(set(capabilities) | set(effective))
+        suggested.append(f"-d {shlex.quote('capabilities=' + json.dumps(preserved))}")
+    if prefix and answers.get("mcp_prefix", "") != prefix:
+        suggested.append(f"-d {shlex.quote('mcp_prefix=' + prefix)}")
+    if suggested:
+        flags = " ".join(suggested)
+        raise ConfigError(
+            "Copier answers would remove or replace capabilities or mcp_prefix declared in "
+            f".repo-standard.toml. Rerun with {flags}. For an intentional removal or rename, "
+            "commit the change to .repo-standard.toml first and pass the new answers."
+        )
+
+
+def _update_answers(answers: dict[str, Any], extra: list[str]) -> dict[str, Any]:
+    effective = answers.copy()
+    for arg in extra[1::2]:
+        key, _, value = arg.partition("=")
+        if key == "capabilities":
+            try:
+                effective[key] = yaml.safe_load(value)
+            except yaml.YAMLError as exc:
+                raise ConfigError(
+                    "pass capabilities as a list, for example -d 'capabilities=[mcp]'"
+                ) from exc
+        elif key == "mcp_prefix":
+            effective[key] = value
+    return effective
+
+
 def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
     """Sync release pins and policy fields in repository-owned files."""
     answers = load_answers(root)
+    _validate_namespace_update(root, answers)
     changed: list[str] = []
     for rel in (".repo-standard.toml", "AGENTS.md", "pyproject.toml"):
         path = root / rel
@@ -133,7 +179,7 @@ def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
             doc = tomlkit.parse(text)
             if rel == ".repo-standard.toml":
                 doc["standard_version"] = wanted
-                for field in ("profile", "capabilities"):
+                for field in ("profile", "capabilities", "mcp_prefix"):
                     if field in answers:
                         doc[field] = answers[field]
                 doc["forge"] = answers.get("forge", DEFAULT_FORGE)
@@ -175,7 +221,16 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     if status.returncode or status.stdout.strip():
         sys.stderr.write("standard-update requires a clean Git worktree\n")
         return 4
-    source = str(load_answers(root).get("_src_path", ""))
+    answers = load_answers(root)
+    try:
+        _validate_namespace_update(root, _update_answers(answers, extra))
+    except ConfigError as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 4
+    return _apply_standard_update(root, wanted, extra, str(answers.get("_src_path", "")))
+
+
+def _apply_standard_update(root: Path, wanted: str, extra: list[str], source: str) -> int:
     if not source.startswith("https://"):
         sys.stderr.write(
             "the recorded template source is not an https URL; cannot resolve the release\n"
@@ -209,7 +264,12 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     code = _run(argv, root)
     if code:
         return code
-    for rel in sync_semantic_pins(root, wanted, sha):
+    try:
+        changed = sync_semantic_pins(root, wanted, sha)
+    except ConfigError as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 4
+    for rel in changed:
         sys.stdout.write(f"updated standard settings in {rel}\n")
     return _run(["uv", "lock"], root) if (root / "pyproject.toml").is_file() else 0
 

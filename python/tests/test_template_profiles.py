@@ -20,7 +20,7 @@ from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.data import check_data
 from repo_standard.dependencies import check_tool_pins
 from repo_standard.docs import check_agents, check_placeholders
-from repo_standard.drift import check_version_sync
+from repo_standard.drift import check_drift, check_version_sync
 from repo_standard.review import evaluate_review_record
 
 pytestmark = pytest.mark.slow
@@ -269,6 +269,38 @@ def test_rendered_toolchain_comes_from_standard(renderer: Callable[..., Path]) -
     assert (out / ".standard/toolchain.toml").read_bytes() == (
         ROOT / "standard/toolchain.toml"
     ).read_bytes()
+
+
+@pytest.mark.parametrize("profile", ["rust", "mixed"])
+def test_rust_build_pin_and_msrv(renderer: Callable[..., Path], profile: str) -> None:
+    out = renderer(profile=profile)
+    pins = tomllib.loads((out / ".standard/toolchain.toml").read_text())
+    rust = pins["rust"]
+    toolchain = out / "rust-toolchain.toml"
+    text = toolchain.read_text()
+    assert tomllib.loads(text)["toolchain"]["channel"] == rust["channel"] == "1.96.0"
+    assert (
+        tomllib.loads((out / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
+        == (tomllib.loads((out / "clippy.toml").read_text())["msrv"])
+        == rust["msrv"]
+        == "1.88"
+    )
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/reusable-rust.yml").read_text(),
+        Loader=yaml.BaseLoader,  # noqa: S506
+    )
+    check, deny = (workflow["jobs"][job]["steps"][1] for job in ("check", "deny"))
+    assert check["uses"] == f"dtolnay/rust-toolchain@{pins['actions']['dtolnay/rust-toolchain']}"
+    deny_action = "EmbarkStudios/cargo-deny-action"
+    assert deny["uses"] == f"{deny_action}@{pins['actions'][deny_action]}"
+    assert check["with"]["toolchain"] == deny["with"]["rust-version"] == rust["channel"]
+    assert rust["cargo-deny"] == "0.20.2"
+
+    assert check_drift(out) == []
+    toolchain.write_text(text.replace(rust["channel"], "1.88.0"))
+    assert [(f.rule, f.path) for f in check_drift(out)] == [
+        ("STD-001.drift", "rust-toolchain.toml")
+    ]
 
 
 def test_copier_owned_file_choices_match_manifest() -> None:

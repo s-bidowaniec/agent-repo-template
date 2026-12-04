@@ -4,6 +4,19 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc18]
+
+### Changed
+
+- The managed Rust toolchain and reusable GitHub workflow use Rust 1.96.0. Repositories
+  retain ownership of their Cargo MSRV.
+
+### Fixed
+
+- The Rust dependency audit uses cargo-deny 0.20.2 to read CVSS 4.0 advisories.
+- `standard-update` refuses to discard declared capabilities or replace a declared MCP
+  prefix when Copier answers are stale, and prints the answer overrides needed to proceed.
+
 ## [1.0.0rc17] - 2026-12-03
 
 ### Fixed

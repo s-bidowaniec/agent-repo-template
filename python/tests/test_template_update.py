@@ -13,7 +13,7 @@ from copier import run_copy, run_update
 from helpers import SHA, git, make_template, render
 from repo_standard import tasks
 from repo_standard.cli import main
-from repo_standard.config import load_answers, load_config
+from repo_standard.config import ConfigError, load_answers, load_config
 from repo_standard.drift import check_drift, check_version_sync
 
 pytestmark = pytest.mark.slow
@@ -366,3 +366,73 @@ def test_update_answers_and_semantic_settings(
     findings = check_version_sync(dst, cfg, updated)
     assert [f.path for f in findings] == ["uv.lock"]
     assert "just standard-update" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("answers", "flag"),
+    [
+        ({}, '-d \'capabilities=["mcp", "windows"]\''),
+        (
+            {"capabilities": ["windows", "native"], "mcp_prefix": "demo"},
+            '-d \'capabilities=["mcp", "native", "windows"]\'',
+        ),
+        ({"capabilities": ["mcp", "windows"], "mcp_prefix": ""}, "-d mcp_prefix=demo"),
+        ({"capabilities": ["mcp", "windows"], "mcp_prefix": "other"}, "-d mcp_prefix=demo"),
+    ],
+)
+def test_sync_refuses_to_drop_declared_namespaces(
+    tmp_path: Path, answers: dict[str, object], flag: str
+) -> None:
+    config = tmp_path / ".repo-standard.toml"
+    declared = (
+        'standard_version = "1.0.0rc1"\ncapabilities = ["mcp", "windows"]\nmcp_prefix = "demo"\n'
+    )
+    config.write_text(declared)
+    (tmp_path / ".copier-answers.yml").write_text(yaml.safe_dump(answers))
+    with pytest.raises(ConfigError) as error:
+        tasks.sync_semantic_pins(tmp_path, "1.0.0rc2", SHA)
+    assert flag in str(error.value)
+    assert config.read_text() == declared
+
+
+def test_update_preflights_stale_namespace_answers(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dst, source, _, new_sha = release_update
+    config = dst / ".repo-standard.toml"
+    config.write_text(
+        config.read_text()
+        .replace("capabilities = []", 'capabilities = ["mcp"]')
+        .replace('mcp_prefix = ""', 'mcp_prefix = "demo"')
+    )
+    git(dst, "commit", "-qam", "Declare MCP capability")
+
+    commands: list[list[str]] = []
+
+    def run(argv: list[str], cwd: Path) -> int:
+        commands.append(argv)
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, source, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 4
+    error = capsys.readouterr().err
+    assert "-d 'capabilities=[\"mcp\"]'" in error
+    assert "-d mcp_prefix=demo" in error
+    assert commands == []
+    assert git(dst, "status", "--porcelain") == ""
+
+    overrides = ["--data", "capabilities=[mcp, windows]", "-d", "mcp_prefix=demo"]
+    assert tasks.task_standard_update(dst, "1.0.0rc2", overrides) == 0
+    assert commands[-1] == ["uv", "lock"]
+    answers = load_answers(dst)
+    cfg = load_config(dst)
+    assert answers["capabilities"] == list(cfg.capabilities) == ["mcp", "windows"]
+    assert answers["mcp_prefix"] == cfg.mcp_prefix == "demo"
+    assert check_version_sync(dst, cfg, answers) == []
