@@ -122,51 +122,59 @@ def parse_ls_remote(output: str, wanted: str) -> str | None:
     return peeled or plain
 
 
-def _validate_namespace_update(root: Path, answers: dict[str, Any]) -> None:
-    config = root / ".repo-standard.toml"
-    if not config.is_file():
-        return
-    declared = tomllib.loads(config.read_text(encoding="utf-8"))
-    capabilities = declared.get("capabilities", [])
-    prefix = declared.get("mcp_prefix", "")
-    suggested = []
+def _validate_namespace_update(
+    root: Path, answers: dict[str, Any], overrides: dict[str, Any]
+) -> None:
     effective = answers.get("capabilities", [])
     if not isinstance(effective, list) or not all(isinstance(cap, str) for cap in effective):
         raise ConfigError("pass capabilities as a list, for example -d 'capabilities=[mcp]'")
-    if set(capabilities) - set(effective):
-        preserved = sorted(set(capabilities) | set(effective))
-        suggested.append(f"-d {shlex.quote('capabilities=' + json.dumps(preserved))}")
-    if prefix and answers.get("mcp_prefix", "") != prefix:
+    effective_prefix = answers.get("mcp_prefix", "")
+    if not isinstance(effective_prefix, str):
+        raise ConfigError("mcp_prefix in .copier-answers.yml must be a string")
+    if not (root / ".repo-standard.toml").is_file():
+        return
+
+    declared = load_config(root)
+    suggested = []
+    capabilities = set(declared.capabilities)
+    if overrides.get("capabilities") == effective:
+        capabilities.update(effective)
+    if capabilities != set(effective):
+        suggested.append(f"-d {shlex.quote('capabilities=' + json.dumps(sorted(capabilities)))}")
+    prefix = declared.mcp_prefix
+    if effective_prefix != prefix and (prefix or overrides.get("mcp_prefix") != effective_prefix):
         suggested.append(f"-d {shlex.quote('mcp_prefix=' + prefix)}")
     if suggested:
         flags = " ".join(suggested)
         raise ConfigError(
-            "Copier answers would remove or replace capabilities or mcp_prefix declared in "
+            "Copier answers would change capabilities or mcp_prefix declared in "
             f".repo-standard.toml. Rerun with {flags}. For an intentional removal or rename, "
             "commit the change to .repo-standard.toml first and pass the new answers."
         )
 
 
-def _update_answers(answers: dict[str, Any], extra: list[str]) -> dict[str, Any]:
-    effective = answers.copy()
+def _namespace_overrides(extra: list[str]) -> dict[str, Any]:
+    overrides: dict[str, Any] = {}
     for arg in extra[1::2]:
         key, _, value = arg.partition("=")
         if key == "capabilities":
             try:
-                effective[key] = yaml.safe_load(value)
+                overrides[key] = yaml.safe_load(value)
             except yaml.YAMLError as exc:
                 raise ConfigError(
                     "pass capabilities as a list, for example -d 'capabilities=[mcp]'"
                 ) from exc
         elif key == "mcp_prefix":
-            effective[key] = value
-    return effective
+            overrides[key] = value
+    return overrides
 
 
-def sync_semantic_pins(root: Path, wanted: str, sha: str) -> list[str]:
+def sync_semantic_pins(
+    root: Path, wanted: str, sha: str, *, namespace_overrides: dict[str, Any] | None = None
+) -> list[str]:
     """Sync release pins and policy fields in repository-owned files."""
     answers = load_answers(root)
-    _validate_namespace_update(root, answers)
+    _validate_namespace_update(root, answers, namespace_overrides or {})
     changed: list[str] = []
     for rel in (".repo-standard.toml", "AGENTS.md", "pyproject.toml"):
         path = root / rel
@@ -208,6 +216,17 @@ def _validate_update_args(wanted: str, extra: list[str]) -> None:
             raise ValueError(f"{key} is set by the release tag")
 
 
+def _recorded_update_source(answers: dict[str, Any]) -> str:
+    if not answers:
+        raise ConfigError(
+            ".copier-answers.yml is missing or empty. Adopt the repository with Copier first."
+        )
+    source = answers.get("_src_path")
+    if not isinstance(source, str) or not source.startswith("https://"):
+        raise ConfigError("the recorded template source is not an https URL")
+    return source
+
+
 def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     """Run a pinned ``copier update`` in a clean tree. Never uses 'latest'; refreshes the SHA pin."""
     try:
@@ -221,21 +240,24 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     if status.returncode or status.stdout.strip():
         sys.stderr.write("standard-update requires a clean Git worktree\n")
         return 4
-    answers = load_answers(root)
     try:
-        _validate_namespace_update(root, _update_answers(answers, extra))
+        answers = load_answers(root)
+        source = _recorded_update_source(answers)
+    except (ConfigError, yaml.YAMLError) as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 5
+    try:
+        overrides = _namespace_overrides(extra)
+        _validate_namespace_update(root, answers | overrides, overrides)
     except ConfigError as exc:
         sys.stderr.write(f"standard-update: {exc}\n")
         return 4
-    return _apply_standard_update(root, wanted, extra, str(answers.get("_src_path", "")))
+    return _apply_standard_update(root, wanted, extra, source, overrides)
 
 
-def _apply_standard_update(root: Path, wanted: str, extra: list[str], source: str) -> int:
-    if not source.startswith("https://"):
-        sys.stderr.write(
-            "the recorded template source is not an https URL; cannot resolve the release\n"
-        )
-        return 5
+def _apply_standard_update(
+    root: Path, wanted: str, extra: list[str], source: str, overrides: dict[str, Any]
+) -> int:
     remote = subprocess.run(
         ["git", "ls-remote", "--tags", source, f"v{wanted}*"],
         capture_output=True,
@@ -265,7 +287,7 @@ def _apply_standard_update(root: Path, wanted: str, extra: list[str], source: st
     if code:
         return code
     try:
-        changed = sync_semantic_pins(root, wanted, sha)
+        changed = sync_semantic_pins(root, wanted, sha, namespace_overrides=overrides)
     except ConfigError as exc:
         sys.stderr.write(f"standard-update: {exc}\n")
         return 4

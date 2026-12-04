@@ -126,10 +126,11 @@ Conformance checks the managed toolchain against the pinned template. The reusab
 runs cargo-deny 0.20.2 with the same version of Rust. Install cargo-deny 0.20.2 for local
 `just deny` runs and for self-hosted runners that run that recipe.
 
-The MSRV (minimum supported Rust version) is the repository's `rust-version` in Cargo.toml.
-New workspaces start at 1.88, which is also the managed Clippy MSRV setting. Existing Cargo
-manifests are repository-owned. A repository that promises support for an older compiler
-should test that compiler separately. Managed CI builds and tests with the shared build pin.
+Clippy reads the MSRV (minimum supported Rust version) from each crate's
+`package.rust-version` in `Cargo.toml`. New crates inherit the workspace default of 1.88.
+Existing Cargo manifests are repository-owned. A repository that promises support for an
+older compiler should test that compiler separately. Managed CI builds and tests with the
+shared build pin.
 
 ## Linux ARM64 runners
 
@@ -382,12 +383,16 @@ The update command resolves the requested release and synchronizes the Copier an
 `.repo-standard.toml`, the version in `AGENTS.md`, the source revision in `pyproject.toml` and
 `uv.lock`. Run it in a clean worktree and review the resulting diff.
 
-If Copier answers would drop a declared capability or clear or replace a declared
-`mcp_prefix`, the update stops before running Copier. Pass the full capability list and
-the current prefix as needed, for example
-`just standard-update VERSION -d 'capabilities=[mcp, windows]' -d mcp_prefix=demo`.
+The update stops before running Copier if stored capabilities or the stored MCP prefix
+differ from `.repo-standard.toml` and the corresponding answer was omitted. It also
+refuses overrides that would remove a capability or clear or replace an MCP prefix still
+declared in `.repo-standard.toml`.
+
 To deliberately remove a capability or change a prefix, first commit the corresponding
-edit to `.repo-standard.toml`, then pass the new answers to the update.
+edit to `.repo-standard.toml`, then pass the full new capability list or prefix with
+`-d`. Use `-d 'capabilities=[]'` to remove all capabilities and `-d mcp_prefix=` to
+clear the prefix. Conformance reports differences between the declared settings and the
+recorded answers until the update synchronizes them.
 
 If the repository's existing justfile has the older `standard-update VERSION:` recipe, use the
 update command from the trusted target release. Set `STANDARD_SOURCE` and `STANDARD_SHA` as above

@@ -281,10 +281,12 @@ def test_rust_build_pin_and_msrv(renderer: Callable[..., Path], profile: str) ->
     assert tomllib.loads(text)["toolchain"]["channel"] == rust["channel"] == "1.96.0"
     assert (
         tomllib.loads((out / "Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
-        == (tomllib.loads((out / "clippy.toml").read_text())["msrv"])
         == rust["msrv"]
         == "1.88"
     )
+    assert "msrv" not in tomllib.loads((out / "clippy.toml").read_text())
+    crate = tomllib.loads((out / "crates/demo-tool/Cargo.toml").read_text())
+    assert crate["package"]["rust-version"] == {"workspace": True}
     workflow = yaml.load(
         (ROOT / ".github/workflows/reusable-rust.yml").read_text(),
         Loader=yaml.BaseLoader,  # noqa: S506
@@ -362,6 +364,21 @@ def test_review_policy_config_sync(renderer: Callable[..., Path]) -> None:
     config_path.write_text(text.replace("owner-approval", "invalid"))
     with pytest.raises(ConfigError, match="review_policy"):
         load_config(out)
+
+
+def test_mcp_prefix_config_sync(renderer: Callable[..., Path]) -> None:
+    out = renderer(mcp_prefix="demo")
+    cfg = load_config(out)
+    answers = load_answers(out)
+    assert cfg.mcp_prefix == answers["mcp_prefix"] == "demo"
+    assert check_version_sync(out, cfg, answers) == []
+    for prefix in ("", "other"):
+        findings = check_version_sync(out, cfg, answers | {"mcp_prefix": prefix})
+        assert [(item.rule, item.detail) for item in findings] == [
+            ("STD-001.mcp-prefix-mismatch", "mcp_prefix")
+        ]
+    del answers["mcp_prefix"]
+    assert check_version_sync(out, cfg, answers) == []
 
 
 @pytest.mark.parametrize("profile", PROFILES)

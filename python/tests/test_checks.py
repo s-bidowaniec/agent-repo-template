@@ -458,7 +458,12 @@ def test_ls_remote_prefers_the_peeled_commit() -> None:
 
 def test_semantic_pins_follow_the_update(tmp_path: Path) -> None:
     old, new = "a" * 40, "b" * 40
-    _w(tmp_path, ".repo-standard.toml", "standard_version = '1.0.0rc1' # release\n[checks]\n")
+    _w(
+        tmp_path,
+        ".repo-standard.toml",
+        "schema_version = 'repo-standard-config/1'\nprofile = 'python'\n"
+        "standard_version = '1.0.0rc1' # release\n[checks]\n",
+    )
     _w(tmp_path, "AGENTS.md", "Standard: **repo-standard/1.0.0rc1**. Uses repo-standard/1.\n")
     _w(
         tmp_path,

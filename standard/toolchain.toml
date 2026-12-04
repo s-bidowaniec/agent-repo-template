@@ -14,7 +14,7 @@ pip-audit = "2.9.0"
 
 [rust]
 channel = "1.96.0"
-# Default MSRV for the generated Cargo workspace and Clippy configuration.
+# Default MSRV for the generated Cargo workspace.
 msrv = "1.88"
 cargo-deny = "0.20.2"
 
