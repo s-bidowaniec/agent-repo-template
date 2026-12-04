@@ -72,36 +72,43 @@ rejects collisions before writing. Store Markdown rendered with a private overla
 repository. The template's managed `docs/NAMESPACES.md` is generated with the bundled public
 registry alone.
 
-## Fixture registry
+## Repository data check
 
-Use the optional repository-owned `.standard/fixtures.toml` for synthetic fixtures that
-deliberately trigger a scanner rule. Register the exact repository-relative path with forward
-slashes and list the full STD-030 rule IDs to waive for that file.
-
-```toml
-language_paths = ["tests/samples/localized-*.txt"]
-
-[rules_by_path]
-"tests/fixtures/sample.csv" = ["STD-030.data-file"]
-"tests/fixtures/path-example.txt" = ["STD-030.local-path"]
-```
-
-Every other STD-030 rule still applies. The staged scan reads the registry from the Git
-index. The legacy top-level `paths` array waives only `STD-030.data-file` for the
-listed exact paths. `language_paths` accepts globs and applies only to
-`STD-090.language`. Use the registry for deliberate synthetic fixtures and keep real data,
-credentials and private values out of the repository. Gitleaks runs independently.
-
-The default data check scans the Git index and working-tree files using the fixture registry
-from each respective view. `--staged` checks changed index entries for pre-commit.
+The default `repo-standard data` command scans the Git index and working-tree files using the
+fixture registry from each view. `--staged` checks changed index entries for pre-commit.
 The scanner recognizes database sidecars and members of `.gdb` and `.zarr` directories.
 The root `uv.lock` and `Cargo.lock` retain their size exemption.
 
-Use a `[[fixtures]]` registration for content-bound allowances. Each entry declares an exact
+CSV and XLSX are data files at every size. For the other extension, PDF path and
+content signature rules, see [ADR 0004](adr/0004-repository-data-detection.md).
+Keep real data, credentials and private values outside the repository. Gitleaks runs independently.
+
+### External denylist
+
+Set `REPO_STANDARD_DATA_DENYLIST` in the local hook environment or private runner environment
+to the path of a UTF-8 file outside the repository. Relative paths resolve from the
+repository root. Each nonblank line is a case-insensitive Python regular expression.
+Lines starting with `#` after trimming whitespace are comments. The scanner checks
+repository-relative names and individual text lines, with Windows-1252 fallback for text.
+Reports redact matching names and omit identifying patterns and line text. An unreadable or
+invalid configured list fails the scan. With the variable unset, CI runs the built-in checks.
+During migration, point the variable at the external pattern file used by the legacy guard.
+Keep that file out of Git.
+
+## Fixture registry
+
+Use the optional repository-owned `.standard/fixtures.toml` for deliberate synthetic fixtures
+and reviewed public test assets. A `[[fixtures]]` entry declares an exact repository-relative
 `path`, its `sha256`, `max_bytes`, `purpose`, and the specific `rules` to waive.
 Use `kind = "synthetic"` with a `generator` description or
 `kind = "public-test-asset"` with an HTTPS `source` and a `license`.
-The hash and size must match before the scanner applies the waiver.
+The hash and size must match before the scanner applies the waiver. Every other
+STD-030 rule still applies. External denylist findings have no fixture waiver.
+
+Convert legacy top-level `paths` entries and any `STD-030.data-file` entries under
+`[rules_by_path]` to verified `[[fixtures]]` registrations. Exact-path legacy entries
+for `STD-030.local-path` and `STD-030.email` continue to work.
+`language_paths` accepts globs and applies only to `STD-090.language`.
 Only content-bound entries can waive the size rule. Secret filenames and private asset
 paths remain prohibited.
 

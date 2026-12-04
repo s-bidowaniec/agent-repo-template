@@ -12,8 +12,8 @@ from urllib.parse import urlsplit
 from repo_standard.findings import Finding
 
 FIXTURE_REGISTRY = ".standard/fixtures.toml"
-LEGACY_RULES = {"STD-030.data-file", "STD-030.local-path", "STD-030.email"}
-VERIFIED_RULES = LEGACY_RULES | {"STD-030.large-file"}
+LEGACY_RULES = {"STD-030.local-path", "STD-030.email"}
+VERIFIED_RULES = LEGACY_RULES | {"STD-030.data-file", "STD-030.large-file"}
 
 
 @dataclass(frozen=True)
@@ -105,11 +105,6 @@ def _legacy_registry(data: dict[str, object]) -> dict[str, set[str]]:
         for path, rules in rules_by_path.items():
             if _exact_path(path) and isinstance(rules, list):
                 legacy[path] = {rule for rule in rules if isinstance(rule, str)} & LEGACY_RULES
-    paths = data.get("paths", [])
-    if isinstance(paths, list):
-        for path in paths:
-            if isinstance(path, str) and _exact_path(path):
-                legacy.setdefault(path, set()).add("STD-030.data-file")
     return legacy
 
 

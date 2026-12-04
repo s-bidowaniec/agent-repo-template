@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from repo_standard.config import RepoConfig
+from repo_standard.data_content import SAMPLE_BYTES, data_signature, sample_text, text_content
 from repo_standard.findings import Finding
 from repo_standard.fixtures import FIXTURE_REGISTRY, Registry, load_registry
 from repo_standard.paths import is_link
@@ -18,32 +20,56 @@ MAX_BYTES = 512 * 1024
 DATA_SUFFIXES = frozenset(
     {
         ".2dm",
+        ".7z",
         ".asc",
+        ".blend",
+        ".cpg",
         ".csv",
+        ".dat",
         ".dbf",
         ".dwg",
         ".dxf",
+        ".ecw",
         ".e57",
         ".fgb",
         ".gdb",
         ".geojson",
         ".gpkg",
         ".h5",
+        ".hdf",
         ".hdf5",
         ".ifc",
+        ".img",
+        ".jgw",
+        ".jp2",
         ".kml",
         ".kmz",
         ".las",
         ".laz",
+        ".map",
         ".nc",
+        ".obj",
         ".parquet",
+        ".pgw",
+        ".ply",
+        ".prj",
+        ".pts",
+        ".qix",
+        ".rar",
+        ".sbn",
+        ".sbx",
         ".shp",
         ".shx",
+        ".sms",
         ".sqlite",
         ".sqlite3",
         ".db",
+        ".stl",
+        ".tfw",
         ".tif",
         ".tiff",
+        ".vrt",
+        ".xls",
         ".xlsx",
         ".zip",
         ".dgn",
@@ -58,6 +84,18 @@ DATABASE_SIDECARS = tuple(
     for kind in ("wal", "shm", "journal")
 )
 DIRECTORY_FAMILIES = {".gdb", ".zarr"}
+PROJECT_DIRECTORY_WORDS = {
+    "data",
+    "daten",
+    "ergebnisse",
+    "project",
+    "projects",
+    "projekt",
+    "projekte",
+    "projekty",
+    "results",
+}
+DENYLIST_ENV = "REPO_STANDARD_DATA_DENYLIST"
 SECRET_NAMES = re.compile(
     r"(^|/)(\.env(?!\.(example|sample|template)$)(\..*)?|.*\.pem|.*\.key|credentials.*|id_rsa.*)$"
 )
@@ -95,6 +133,15 @@ class IndexBlob:
 
     oid: bytes
     size: int
+    link: bool
+
+
+@dataclass(frozen=True)
+class FileContent:
+    """Data from one Git view, possibly sampled or a symbolic link target."""
+
+    size: int
+    data: bytes
     link: bool
 
 
@@ -138,6 +185,11 @@ def _data_kind(rel: str) -> str:
     suffix = path.suffix.casefold()
     if suffix in DATA_SUFFIXES:
         return suffix
+    if suffix == ".pdf" and any(
+        PROJECT_DIRECTORY_WORDS.intersection(re.split(r"[-_. ]+", part.casefold()))
+        for part in path.parts[:-1]
+    ):
+        return "project PDF"
     for sidecar in DATABASE_SIDECARS:
         if path.name.casefold().endswith(sidecar):
             return sidecar
@@ -151,9 +203,8 @@ def _data_kind(rel: str) -> str:
     )
 
 
-def _classify(rel: str, size: int) -> list[Finding]:
+def _classify(rel: str, size: int, kind: str) -> list[Finding]:
     findings: list[Finding] = []
-    kind = _data_kind(rel)
     if SECRET_NAMES.search(rel):
         findings.append(
             Finding("STD-030.secret-file", rel, "looks like a secret or credentials file")
@@ -195,13 +246,54 @@ def _scan_text(rel: str, text: str) -> list[Finding]:
     return found
 
 
-def _hits(
-    rel: str, size: int, data: bytes | None, registry: Registry, *, public: bool
+def _load_denylist(root: Path) -> tuple[re.Pattern[str], ...]:
+    configured = os.environ.get(DENYLIST_ENV)
+    if not configured:
+        return ()
+    path = (root / configured).resolve()
+    if path.is_relative_to(root) or not path.is_file():
+        raise ValueError("denylist must be an external file")
+    return tuple(
+        re.compile(line, re.IGNORECASE)
+        for raw in path.read_text(encoding="utf-8-sig").splitlines()
+        if (line := raw.strip()) and not line.startswith("#")
+    )
+
+
+def _apply_denylist(
+    rel: str, data: bytes, patterns: tuple[re.Pattern[str], ...], found: list[Finding]
 ) -> list[Finding]:
-    found = _classify(rel, size)
+    if not patterns:
+        return found
+    if any(pattern.search(rel) for pattern in patterns):
+        locator = hashlib.sha256(os.fsencode(rel)).hexdigest()[:16]
+        redacted = f"[redacted path {locator}]"
+        return [
+            *(replace(hit, path=redacted) for hit in found),
+            Finding("STD-030.denylist", redacted, "file path matches the external denylist"),
+        ]
+    text = text_content(data)
+    if text is not None and any(
+        pattern.search(line) for line in text.splitlines() for pattern in patterns
+    ):
+        found.append(Finding("STD-030.denylist", rel, "file content matches the external denylist"))
+    return found
+
+
+def _hits(
+    rel: str,
+    content: FileContent,
+    registry: Registry,
+    patterns: tuple[re.Pattern[str], ...],
+    *,
+    public: bool,
+) -> list[Finding]:
+    size, data, link = content.size, content.data, content.link
+    kind = _data_kind(rel)
+    found = _classify(rel, size, kind)
     rules = registry.legacy.get(rel, set())
     if fixture := registry.verified.get(rel):
-        if data is not None and fixture.matches(data):
+        if not link and fixture.matches(data):
             rules = set(fixture.rules)
         else:
             rules = set()
@@ -212,13 +304,17 @@ def _hits(
                     "fixture digest or size does not match its provenance",
                 )
             )
-    if data is not None:
+    if link or _text(rel) or fixture:
         found.extend(_scan_text(rel, data.decode("utf-8", "replace")))
+    if not link and not kind:
+        sample = sample_text(data, size)
+        if sample is not None and (signature := data_signature(sample)):
+            found.append(Finding("STD-030.data-file", rel, f"content resembles {signature}"))
     if public and rel.startswith(("packs/", "private/")):
         found.append(
             Finding("STD-030.private-asset", rel, "private asset path in a public repository")
         )
-    return [hit for hit in found if hit.rule not in rules]
+    return _apply_denylist(rel, data, patterns, [hit for hit in found if hit.rule not in rules])
 
 
 def _text(rel: str) -> bool:
@@ -228,11 +324,25 @@ def _text(rel: str) -> bool:
     )
 
 
-def _read_blob(root: Path, blob: IndexBlob) -> bytes:
-    return _git(root, "cat-file", "blob", blob.oid.decode("ascii"))
+def _read_blob(root: Path, blob: IndexBlob, *, full: bool = True) -> bytes:
+    args = ("cat-file", "blob", blob.oid.decode("ascii"))
+    if full or blob.size <= SAMPLE_BYTES:
+        return _git(root, *args)
+    with subprocess.Popen(
+        ["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as process:
+        if process.stdout is None:
+            raise OSError("cannot read Git blob sample")
+        sample = process.stdout.read(SAMPLE_BYTES)
+        process.stdout.close()
+    if len(sample) != SAMPLE_BYTES:
+        raise ValueError("incomplete Git blob sample")
+    return sample
 
 
-def _check_index(root: Path, *, public: bool, staged_only: bool) -> list[Finding]:
+def _check_index(
+    root: Path, patterns: tuple[re.Pattern[str], ...], *, public: bool, staged_only: bool
+) -> list[Finding]:
     blobs = _index(root, staged_only=staged_only)
     registry_blob = blobs.get(FIXTURE_REGISTRY)
     if registry_blob is not None and registry_blob.link:
@@ -254,14 +364,17 @@ def _check_index(root: Path, *, public: bool, staged_only: bool) -> list[Finding
     found = list(registry.findings)
     for rel in sorted(names):
         blob = blobs[rel]
-        data = (
-            _read_blob(root, blob) if blob.link or _text(rel) or rel in registry.verified else None
+        full = blob.link or _text(rel) or rel in registry.verified or bool(patterns)
+        data = _read_blob(root, blob, full=full)
+        found.extend(
+            _hits(rel, FileContent(blob.size, data, blob.link), registry, patterns, public=public)
         )
-        found.extend(_hits(rel, blob.size, data, registry, public=public))
     return found
 
 
-def _check_worktree(root: Path, *, public: bool) -> list[Finding]:
+def _check_worktree(
+    root: Path, patterns: tuple[re.Pattern[str], ...], *, public: bool
+) -> list[Finding]:
     path = root / FIXTURE_REGISTRY
     if path.exists() and (is_link(path) or not path.parent.resolve().is_relative_to(root)):
         raise ValueError("fixture registry must be a regular file")
@@ -272,11 +385,14 @@ def _check_worktree(root: Path, *, public: bool) -> list[Finding]:
         if not path.parent.resolve().is_relative_to(root):
             raise ValueError("working-tree parent resolves outside the repository")
         size = path.lstat().st_size
-        if is_link(path):
-            data: bytes | None = os.fsencode(path.readlink())
+        link = is_link(path)
+        if link:
+            data = os.fsencode(path.readlink())
         else:
-            data = path.read_bytes() if _text(rel) or rel in registry.verified else None
-        found.extend(_hits(rel, size, data, registry, public=public))
+            with path.open("rb") as stream:
+                full = _text(rel) or rel in registry.verified or bool(patterns)
+                data = stream.read() if full else stream.read(SAMPLE_BYTES)
+        found.extend(_hits(rel, FileContent(size, data, link), registry, patterns, public=public))
     return found
 
 
@@ -286,10 +402,11 @@ def check_data(root: Path, cfg: RepoConfig | None, *, staged: bool = False) -> l
     root = root.resolve()
     findings: list[Finding] = []
     try:
-        findings.extend(_check_index(root, public=public, staged_only=staged))
+        patterns = _load_denylist(root)
+        findings.extend(_check_index(root, patterns, public=public, staged_only=staged))
         if not staged:
-            findings.extend(_check_worktree(root, public=public))
-    except (OSError, ValueError, subprocess.CalledProcessError):
+            findings.extend(_check_worktree(root, patterns, public=public))
+    except (OSError, ValueError, re.error, subprocess.CalledProcessError):
         findings.append(
             Finding("STD-030.scan-incomplete", ".", "cannot read the repository data scan inputs")
         )
