@@ -4,6 +4,21 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.0rc19] - 2026-12-05
+
+### Changed
+
+- STD-030 blocks additional GIS, CAD, mesh and survey formats, project PDFs,
+  recognizable 2DM records, and dense coordinate series.
+- Data-file waivers now require a size limit and SHA-256 digest in the fixture
+  registry. Convert legacy `paths` and `STD-030.data-file` entries to verified
+  registrations before upgrading. CSV and XLSX are blocked at every size.
+
+### Added
+
+- Local and private CI scans can use an external denylist of case-insensitive
+  regular expressions. Findings omit matched content and redact matched file names.
+
 ## [1.0.0rc18] - 2026-12-04
 
 ### Changed

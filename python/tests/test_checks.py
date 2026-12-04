@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date
@@ -547,6 +548,7 @@ def test_fixture_waivers_are_exact_paths_and_rule_ids(tmp_path: Path) -> None:
         (sample, "STD-030.email"),
         (sibling, "STD-030.local-path"),
         (sibling, "STD-030.email"),
+        ("large.csv", "STD-030.data-file"),
         ("large.csv", "STD-030.large-file"),
         ("large.csv", "STD-030.email"),
         ("private/sample.txt", "STD-030.private-asset"),
@@ -561,12 +563,16 @@ def test_fixture_waivers_are_exact_paths_and_rule_ids(tmp_path: Path) -> None:
 
 def test_staged_fixtures_use_the_index_registry(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q", "-b", "main")
-    _w(tmp_path, "sample.csv", "id\n1\n")
+    sample = "id\n1\n"
+    _w(tmp_path, "sample.csv", sample)
     git(tmp_path, "add", "sample.csv")
     _w(
         tmp_path,
         ".standard/fixtures.toml",
-        '[rules_by_path]\n"sample.csv" = ["STD-030.data-file"]\n',
+        '[[fixtures]]\npath = "sample.csv"\nkind = "synthetic"\n'
+        'generator = "Inline test bytes"\npurpose = "Exercise index registry selection"\n'
+        f'sha256 = "{hashlib.sha256(sample.encode()).hexdigest()}"\nmax_bytes = {len(sample)}\n'
+        'rules = ["STD-030.data-file"]\n',
     )
     assert [f.rule for f in check_data(tmp_path, CFG)] == ["STD-030.data-file"]
     assert [f.rule for f in check_data(tmp_path, CFG, staged=True)] == ["STD-030.data-file"]
