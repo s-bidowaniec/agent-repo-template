@@ -369,6 +369,65 @@ def test_update_answers_and_semantic_settings(
     assert "just standard-update" in findings[0].message
 
 
+@pytest.mark.parametrize("capabilities", ['["windows", "mcp"]', '["windows", "mcp", "windows"]'])
+def test_update_canonicalizes_capability_overrides(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capabilities: str,
+) -> None:
+    dst, source, _, new_sha = release_update
+
+    def run(argv: list[str], cwd: Path) -> int:
+        if argv == ["uv", "lock"]:
+            _lock_pin(cwd, source, new_sha)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", ["-d", f"capabilities={capabilities}"]) == 0
+    answers = load_answers(dst)
+    cfg = load_config(dst)
+    assert answers["capabilities"] == list(cfg.capabilities) == ["mcp", "windows"]
+    assert cfg.standard_version == "1.0.0rc2"
+    assert check_version_sync(dst, cfg, answers) == []
+
+
+def test_update_preflights_invalid_semantic_file(
+    release_update: tuple[Path, str, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    dst, _, _, _ = release_update
+    (dst / "pyproject.toml").write_text("[tool.uv.sources\n")
+    git(dst, "commit", "-qam", "Record malformed TOML")
+
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 4
+    assert "pyproject.toml" in capsys.readouterr().err
+    assert git(dst, "status", "--porcelain") == ""
+
+
+def test_update_reports_lock_failure_after_copier(
+    release_update: tuple[Path, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dst, _, _, _ = release_update
+
+    def run(argv: list[str], cwd: Path) -> int:
+        if argv == ["uv", "lock"]:
+            return 1
+        return subprocess.run(
+            [sys.executable, "-m", "copier", *argv[4:]], cwd=cwd, check=True
+        ).returncode
+
+    monkeypatch.setattr(tasks, "_run", run)
+    assert tasks.task_standard_update(dst, "1.0.0rc2", []) == 1
+    assert load_config(dst).standard_version == "1.0.0rc2"
+    error = capsys.readouterr().err
+    assert "uv lock" in error
+    assert "Inspect git status and git diff before retrying" in error
+
+
 @pytest.mark.parametrize(
     ("answers", "flag"),
     [

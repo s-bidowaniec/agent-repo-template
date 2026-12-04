@@ -16,6 +16,7 @@ from typing import Any
 
 import tomlkit
 import yaml
+from tomlkit.exceptions import TOMLKitError
 
 from repo_standard.artifacts import build_python, smoke_python
 from repo_standard.config import (
@@ -136,10 +137,16 @@ def _validate_namespace_update(
 
     declared = load_config(root)
     suggested = []
+    effective_capabilities = set(effective)
     capabilities = set(declared.capabilities)
-    if overrides.get("capabilities") == effective:
-        capabilities.update(effective)
-    if capabilities != set(effective):
+    override_capabilities = overrides.get("capabilities")
+    if (
+        isinstance(override_capabilities, list)
+        and all(isinstance(cap, str) for cap in override_capabilities)
+        and set(override_capabilities) == effective_capabilities
+    ):
+        capabilities.update(effective_capabilities)
+    if capabilities != effective_capabilities:
         suggested.append(f"-d {shlex.quote('capabilities=' + json.dumps(sorted(capabilities)))}")
     prefix = declared.mcp_prefix
     if effective_prefix != prefix and (prefix or overrides.get("mcp_prefix") != effective_prefix):
@@ -153,7 +160,7 @@ def _validate_namespace_update(
         )
 
 
-def _namespace_overrides(extra: list[str]) -> dict[str, Any]:
+def _semantic_overrides(extra: list[str]) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for arg in extra[1::2]:
         key, _, value = arg.partition("=")
@@ -164,18 +171,27 @@ def _namespace_overrides(extra: list[str]) -> dict[str, Any]:
                 raise ConfigError(
                     "pass capabilities as a list, for example -d 'capabilities=[mcp]'"
                 ) from exc
-        elif key == "mcp_prefix":
+        elif key in ("profile", "mcp_prefix", "forge", "review_policy"):
             overrides[key] = value
     return overrides
 
 
-def sync_semantic_pins(
-    root: Path, wanted: str, sha: str, *, namespace_overrides: dict[str, Any] | None = None
-) -> list[str]:
-    """Sync release pins and policy fields in repository-owned files."""
-    answers = load_answers(root)
-    _validate_namespace_update(root, answers, namespace_overrides or {})
-    changed: list[str] = []
+def _sync_dependency_pin(doc: tomlkit.TOMLDocument, sha: str) -> None:
+    sources: dict[str, Any] = doc
+    for key in ("tool", "uv", "sources"):
+        table = sources.get(key, {})
+        if not isinstance(table, dict):
+            raise ConfigError(f"expected a TOML table for {key} in pyproject.toml")
+        sources = table
+    pin = sources.get("repo-standard")
+    if isinstance(pin, dict) and "git" in pin:
+        pin["rev"] = sha
+
+
+def _semantic_pin_updates(
+    root: Path, wanted: str, sha: str, answers: dict[str, Any]
+) -> dict[str, str]:
+    updates: dict[str, str] = {}
     for rel in (".repo-standard.toml", "AGENTS.md", "pyproject.toml"):
         path = root / rel
         if not path.is_file():
@@ -184,7 +200,10 @@ def sync_semantic_pins(
         if rel == "AGENTS.md":
             new = AGENTS_VERSION.sub(wanted, text)
         else:
-            doc = tomlkit.parse(text)
+            try:
+                doc = tomlkit.parse(text)
+            except TOMLKitError as exc:
+                raise ConfigError(f"{rel} is not valid TOML: {exc}") from exc
             if rel == ".repo-standard.toml":
                 doc["standard_version"] = wanted
                 for field in ("profile", "capabilities", "mcp_prefix"):
@@ -193,14 +212,23 @@ def sync_semantic_pins(
                 doc["forge"] = answers.get("forge", DEFAULT_FORGE)
                 doc["review_policy"] = answers.get("review_policy", DEFAULT_REVIEW_POLICY)
             else:
-                source = doc.get("tool", {}).get("uv", {}).get("sources", {}).get("repo-standard")
-                if isinstance(source, dict) and "git" in source:
-                    source["rev"] = sha
+                _sync_dependency_pin(doc, sha)
             new = doc.as_string()
         if new != text:
-            path.write_text(new, encoding="utf-8")
-            changed.append(rel)
-    return changed
+            updates[rel] = new
+    return updates
+
+
+def sync_semantic_pins(
+    root: Path, wanted: str, sha: str, *, namespace_overrides: dict[str, Any] | None = None
+) -> list[str]:
+    """Sync release pins and policy fields in repository-owned files."""
+    answers = load_answers(root)
+    _validate_namespace_update(root, answers, namespace_overrides or {})
+    updates = _semantic_pin_updates(root, wanted, sha, answers)
+    for rel, text in updates.items():
+        (root / rel).write_text(text, encoding="utf-8")
+    return list(updates)
 
 
 def _validate_update_args(wanted: str, extra: list[str]) -> None:
@@ -243,20 +271,33 @@ def task_standard_update(root: Path, wanted: str, extra: list[str]) -> int:
     try:
         answers = load_answers(root)
         source = _recorded_update_source(answers)
-    except (ConfigError, yaml.YAMLError) as exc:
+    except (ConfigError, OSError, UnicodeError, yaml.YAMLError) as exc:
         sys.stderr.write(f"standard-update: {exc}\n")
         return 5
     try:
-        overrides = _namespace_overrides(extra)
-        _validate_namespace_update(root, answers | overrides, overrides)
-    except ConfigError as exc:
+        overrides = _semantic_overrides(extra)
+        effective_answers = answers | overrides
+        _validate_namespace_update(root, effective_answers, overrides)
+    except (OSError, TypeError, ValueError) as exc:
         sys.stderr.write(f"standard-update: {exc}\n")
         return 4
-    return _apply_standard_update(root, wanted, extra, source, overrides)
+    return _apply_standard_update(root, wanted, extra, source, effective_answers, overrides)
+
+
+def _report_incomplete_update(step: str, detail: str) -> None:
+    sys.stderr.write(
+        f"standard-update: {step} failed ({detail}). The worktree may contain a partial update. "
+        "Inspect git status and git diff before retrying.\n"
+    )
 
 
 def _apply_standard_update(
-    root: Path, wanted: str, extra: list[str], source: str, overrides: dict[str, Any]
+    root: Path,
+    wanted: str,
+    extra: list[str],
+    source: str,
+    effective_answers: dict[str, Any],
+    overrides: dict[str, Any],
 ) -> int:
     remote = subprocess.run(
         ["git", "ls-remote", "--tags", source, f"v{wanted}*"],
@@ -268,6 +309,11 @@ def _apply_standard_update(
     if remote.returncode or not sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
         sys.stderr.write(f"cannot resolve tag v{wanted} in the template repository\n")
         return 5
+    try:
+        _semantic_pin_updates(root, wanted, sha, effective_answers)
+    except (ConfigError, OSError, TOMLKitError, UnicodeError) as exc:
+        sys.stderr.write(f"standard-update: {exc}\n")
+        return 4
     argv = [
         "uvx",
         "--from",
@@ -283,17 +329,25 @@ def _apply_standard_update(
         "-d",
         f"standard_version={wanted}",
     ]
-    code = _run(argv, root)
-    if code:
-        return code
+    step = "Copier update"
     try:
+        code = _run(argv, root)
+        if code:
+            _report_incomplete_update(step, f"exit {code}")
+            return code
+        step = "semantic pin sync after Copier"
         changed = sync_semantic_pins(root, wanted, sha, namespace_overrides=overrides)
-    except ConfigError as exc:
-        sys.stderr.write(f"standard-update: {exc}\n")
+        for rel in changed:
+            sys.stdout.write(f"updated standard settings in {rel}\n")
+        if (root / "pyproject.toml").is_file():
+            step = "uv lock after Copier"
+            code = _run(["uv", "lock"], root)
+            if code:
+                _report_incomplete_update(step, f"exit {code}")
+    except (OSError, TOMLKitError, TypeError, ValueError, yaml.YAMLError) as exc:
+        _report_incomplete_update(step, str(exc))
         return 4
-    for rel in changed:
-        sys.stdout.write(f"updated standard settings in {rel}\n")
-    return _run(["uv", "lock"], root) if (root / "pyproject.toml").is_file() else 0
+    return code
 
 
 def task_wt_gc(root: Path) -> int:

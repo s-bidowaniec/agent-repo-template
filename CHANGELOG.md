@@ -19,6 +19,9 @@ All notable changes are recorded here ([Keep a Changelog](https://keepachangelog
   rejects mismatched stored namespace answers unless explicitly overridden and refuses
   overrides that would discard a declared capability or clear or replace a declared
   MCP prefix. It prints overrides that preserve the repository's declared settings.
+- `standard-update` accepts capability lists in any order, including duplicates. It
+  checks repository-owned files before running Copier and identifies the failed step
+  if an update may have partially changed the worktree.
 
 ## [1.0.0rc17] - 2026-12-03
 
