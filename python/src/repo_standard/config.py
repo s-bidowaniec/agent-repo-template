@@ -51,6 +51,11 @@ class RepoConfig:
         """Return True when the profile declares Rust."""
         return self.profile in ("rust", "mixed")
 
+    @property
+    def generated_aggregates(self) -> bool:
+        """Return whether the repository uses per-change aggregate inputs."""
+        return self.raw.get("aggregates", {}).get("generated", False) is True
+
 
 def _required_checks(checks: object) -> tuple[str, ...]:
     if not isinstance(checks, dict):
@@ -107,6 +112,9 @@ def load_config(root: Path) -> RepoConfig:
         raise ConfigError("mcp_prefix in .repo-standard.toml must be a string")
     checks = data.get("checks", {})
     required_checks = _required_checks(checks)
+    aggregates = data.get("aggregates", {})
+    if not isinstance(aggregates, dict) or not isinstance(aggregates.get("generated", False), bool):
+        raise ConfigError("aggregates.generated must be a boolean in the [aggregates] table")
     namespaces = data.get("namespaces")
     if namespaces is not None and (not isinstance(namespaces, str) or not namespaces.strip()):
         raise ConfigError("namespaces must be a non-empty path string")

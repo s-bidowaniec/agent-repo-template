@@ -19,6 +19,7 @@ exact = [
   ".standard/ruff.toml", ".standard/toolchain.toml", ".standard/install-uv", "CLAUDE.md", "CONTRIBUTING.md",
   "SECURITY.md", "CODE_OF_CONDUCT.md", "docs/coding-style.md", "docs/PLATFORM_CONTRACT.md",
   "docs/NAMESPACES.md", "docs/tdd.md", "docs/definition-of-ready.md", "docs/github-governance.md",
+  "docs/parallel-work.md",
   "schemas/cli-envelope.v1.schema.json", "schemas/error-codes.v1.json",
   "schemas/log-record.v1.schema.json",
   "scripts/setup_labels.py", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml",
@@ -29,8 +30,10 @@ semantic = [
   "just.local",
 ]
 seed = [
-  "README.md", "CHANGELOG.md", "llms.txt", "docs/index.md", "docs/onboarding.md", "docs/glossary.md", "docs/claims.md",
+  "README.md", "CHANGELOG.md", "changelog.d/*", "docs/claims/*", "docs/onboarding.md", "docs/glossary.md",
   "docs/adr/*", "planning/*", "tests/contract/*", "python/*", "src/*", "tests/*", "crates/*", "LICENSE*",
   ".github/CODEOWNERS", ".standard/baseline.json", ".standard/exceptions.toml", ".standard/fixtures.toml",
   "tools/check_docs.py", "tools/check_no_data.py",
 ]
+# These outputs are derived locally. Historical seeds at these paths stay repository-owned.
+generated = ["llms.txt", "docs/index.md", "docs/claims.md", "docs/adr/README.md", "docs/tools.md"]

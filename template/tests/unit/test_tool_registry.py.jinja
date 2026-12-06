@@ -1,0 +1,15 @@
+from pathlib import Path
+
+from @{ python_import }@ import tools
+
+
+def test_registry_covers_public_modules_with_individual_tests() -> None:
+    source = Path(tools.__file__).parent
+    modules = sorted(path.stem for path in source.glob("*.py") if not path.stem.startswith("_"))
+    registry = tools.discover_tools()
+
+    assert modules
+    assert [tool.name for tool in registry] == modules
+    assert all(tool.description and callable(tool.run) for tool in registry)
+    for name in modules:
+        assert Path(__file__).with_name(f"test_tool_{name}.py").is_file()

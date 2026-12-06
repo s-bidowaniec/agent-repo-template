@@ -1,0 +1,6 @@
+from @{ python_import }@.tools.ping import run
+
+
+def test_ping_returns_message() -> None:
+    assert run("hello") == "hello"
+    assert run("") == "ready"

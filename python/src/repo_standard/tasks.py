@@ -19,6 +19,7 @@ import yaml
 from tomlkit.exceptions import TOMLKitError
 
 from repo_standard.artifacts import build_python, smoke_python
+from repo_standard.changelog import check_changelog
 from repo_standard.config import (
     AGENTS_VERSION,
     DEFAULT_FORGE,
@@ -367,8 +368,14 @@ def task_doctor(root: Path) -> int:
 
 
 def task_release_check(root: Path) -> int:
-    """Check that the changelog mentions the current version."""
+    """Check that release preparation has assembled the pending notes."""
     cfg = load_config(root)
+    if cfg.generated_aggregates:
+        findings = check_changelog(root, release_ready=True)
+        if findings:
+            for finding in findings:
+                sys.stderr.write(f"{finding.path}: {finding.message}\n")
+            return 4
     text = (
         (root / "CHANGELOG.md").read_text(encoding="utf-8")
         if (root / "CHANGELOG.md").is_file()

@@ -24,7 +24,8 @@ render; semantic files are checked for required settings; seed files belong to t
 ## Release procedure
 
 1. Update `standard/toolchain.toml` only in its own PR with a smoke test of the pinned set.
-2. Open a PR, get an independent review, tag `vX.Y.ZrcN` on the merge commit.
+2. Prepare the release history with `uv run --locked repo-standard changelog --release VERSION YYYY-MM-DD --write`.
+   Open a release PR, get an independent review, and tag `vX.Y.ZrcN` on the merge commit.
 3. Canary repositories adopt the candidate; after qualification tag `vX.Y.Z`.
 4. Repositories update with `just standard-update X.Y.Z`; nobody edits exact files by hand.
 
@@ -318,6 +319,11 @@ and timeout with a live descendant and native memory readings. Portable syntheti
 exercise the assertion logic and argument handling for those cases.
 
 ## Documentation navigation
+
+New repositories generate navigation from Markdown front matter and reserve the changelog
+for assembled release notes. The template's parallel work guide documents the input formats.
+Existing projects can follow the [per-change file migration](../standard/migrations/per-change-files.md)
+after `just standard-update VERSION`.
 
 The docs check validates tracked Markdown destinations and anchors. It also checks that
 `docs/adr/README.md` lists each numbered decision once under its actual number and that

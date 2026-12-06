@@ -97,6 +97,13 @@ test-real:
 docs:
     uv run --locked repo-standard docs --root .
 
+docs-generate:
+    uv run --locked repo-standard generate-docs
+
+[positional-arguments]
+changelog-release VERSION DATE:
+    uv run --locked repo-standard changelog --release "$1" "$2" --write
+
 data:
     uv run --locked repo-standard data --root .
 

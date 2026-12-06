@@ -32,11 +32,17 @@ def is_link(path: Path) -> bool:
     )
 
 
-def confined_path(root: Path, value: str) -> Path:
-    """Find an existing path under a trusted root without traversing links."""
+def confined_path(root: Path, value: str, *, allow_missing: bool = False) -> Path:
+    """Resolve a declared path under a trusted root without traversing links."""
     path = root
     for part in portable_parts(value):
         path /= part
-        if not path.exists() or is_link(path):
-            raise ConfigError(f"missing path or link in declared path: {value}")
+        try:
+            linked = is_link(path)
+        except FileNotFoundError:
+            if allow_missing:
+                continue
+            raise ConfigError(f"missing path in declared path: {value}") from None
+        if linked:
+            raise ConfigError(f"link in declared path: {value}")
     return path

@@ -12,6 +12,14 @@ from pathlib import Path
 
 from repo_standard import __version__
 from repo_standard import data as data_mod
+from repo_standard.aggregates import render_docs
+from repo_standard.changelog import (
+    assemble,
+    check_changelog,
+    read_fragments,
+    read_history,
+    write_release,
+)
 from repo_standard.check import CheckOptions, run_check
 from repo_standard.config import (
     DEFAULT_REVIEW_POLICY,
@@ -29,6 +37,7 @@ from repo_standard.names import (
     namespaces_markdown,
     overlay_path,
 )
+from repo_standard.paths import confined_path
 from repo_standard.review import (
     run_forgejo_owner_review,
     run_forgejo_review,
@@ -51,12 +60,7 @@ def _emit(findings: Sequence[Finding]) -> None:
         sys.stderr.write(f"{f.level.upper():8} {f.rule} {f.path}: {f.message}\n")
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser."""
-    parser = argparse.ArgumentParser(prog="repo-standard", description=__doc__)
-    parser.add_argument("--version", action="version", version=__version__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check", help="read-only conformance check")
+def _check_arguments(check: argparse.ArgumentParser) -> None:
     check.add_argument("--root", type=Path, default=Path())
     check.add_argument("--repo", help="repository name for the namespace registry")
     check.add_argument("--format", choices=("json", "text"), default="json")
@@ -71,8 +75,27 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--no-drift", action="store_true", help="skip the template render (tests only)"
     )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser."""
+    parser = argparse.ArgumentParser(prog="repo-standard", description=__doc__)
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    _check_arguments(sub.add_parser("check", help="read-only conformance check"))
     docs = sub.add_parser("docs", help="docs links, AGENTS.md sections and size")
     docs.add_argument("--root", type=Path, default=Path())
+    generate = sub.add_parser("generate-docs", help="materialize generated documentation")
+    generate.add_argument("--root", type=Path, default=Path())
+    generate.add_argument("--output-dir", type=Path, help="write the views to a separate directory")
+    generate.add_argument("--if-enabled", action="store_true", help="skip legacy repositories")
+    changelog = sub.add_parser("changelog", help="validate or assemble changelog fragments")
+    changelog.add_argument("--root", type=Path, default=Path())
+    changelog.add_argument("--base", help="Git ref to compare for pull request protection")
+    changelog.add_argument("--release", nargs=2, metavar=("VERSION", "DATE"))
+    changelog.add_argument(
+        "--write", action="store_true", help="write the release and consume fragments"
+    )
     data = sub.add_parser("data", help="data, secrets and local-path policy")
     data.add_argument("--root", type=Path, default=Path())
     data.add_argument("--staged", action="store_true")
@@ -161,6 +184,47 @@ def _cmd_data(args: argparse.Namespace) -> int:
     return EXIT_POLICY if found else 0
 
 
+def _cmd_generate_docs(args: argparse.Namespace) -> int:
+    cfg = load_config(args.root)
+    if not cfg.generated_aggregates:
+        if args.if_enabled:
+            return 0
+        raise ConfigError("enable aggregates.generated before generating documentation")
+    try:
+        outputs = render_docs(args.root, cfg)
+        paths = {
+            confined_path(args.output_dir or args.root, name, allow_missing=True): body
+            for name, body in outputs.items()
+        }
+        for path, body in paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8", newline="\n")
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError(str(exc)) from exc
+    return 0
+
+
+def _cmd_changelog(args: argparse.Namespace) -> int:
+    if not args.release:
+        if args.write:
+            raise ConfigError("--write requires --release VERSION DATE")
+        found = check_changelog(args.root, args.base)
+        _emit(found)
+        return EXIT_POLICY if found else 0
+    if args.base:
+        raise ConfigError("--base is for pull request validation")
+    try:
+        fragments = read_fragments(args.root)
+        release = assemble(read_history(args.root), fragments, *args.release)
+        if args.write:
+            write_release(args.root, release, fragments)
+        else:
+            sys.stdout.write(release)
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError(str(exc)) from exc
+    return 0
+
+
 def _cmd_lock(args: argparse.Namespace) -> int:
     sys.stdout.write(f"{write_lock(args.root)}\n")
     return 0
@@ -203,6 +267,8 @@ def _cmd_task(args: argparse.Namespace) -> int:
 COMMANDS = {
     "check": _cmd_check,
     "docs": _cmd_docs,
+    "generate-docs": _cmd_generate_docs,
+    "changelog": _cmd_changelog,
     "data": _cmd_data,
     "lock": _cmd_lock,
     "review": _cmd_review,

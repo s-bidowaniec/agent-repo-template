@@ -1,3 +1,9 @@
+---
+title: Issues, labels and pull requests
+summary: Triage and review workflow
+section: Workflow
+---
+
 # Issues, labels and pull requests
 
 Labels are defined in [../.github/labels.yml](../.github/labels.yml) and applied with `python scripts/setup_labels.py --apply`.

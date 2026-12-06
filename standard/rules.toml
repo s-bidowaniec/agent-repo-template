@@ -26,3 +26,4 @@ forgejo = [".forgejo/pull_request_template.md", ".forgejo/workflows/standard.yml
 [agents_sections]
 required = ["Purpose", "Read first", "Commands", "Rules", "Data", "Layout",
             "Before you open a PR", "Handoff"]
+generated_aggregates = ["Add files, do not edit aggregates"]

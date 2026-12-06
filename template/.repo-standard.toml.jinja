@@ -13,6 +13,19 @@ env_prefix = "@{ env_prefix }@"
 mcp_prefix = "@{ mcp_prefix }@"
 agents_max_lines = 120
 
+@% if not adopt_existing %@
+[aggregates]
+generated = true
+tool_roots = [
+@% if profile in ['python', 'mixed'] %@
+    "@{ python_layout }@/@{ python_import }@/tools",
+@% endif %@
+@% if profile in ['rust', 'mixed'] %@
+    "crates/@{ project_slug }@/src/tools",
+@% endif %@
+]
+
+@% endif %@
 [checks]
 required = []
 python_ratchet = false

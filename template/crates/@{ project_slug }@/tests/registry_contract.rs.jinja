@@ -1,0 +1,43 @@
+//! Verify discovery, metadata and separate test files.
+
+use std::{fs, io, path::Path};
+
+use @{ project_slug | replace('-', '_') }@::discover_tools;
+
+#[test]
+fn registry_covers_public_modules_with_individual_tests() -> io::Result<()> {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut modules = Vec::new();
+    for entry in fs::read_dir(crate_root.join("src/tools"))? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|extension| extension != "rs") {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .filter(|name| !name.starts_with('_'));
+        if let Some(name) = name {
+            modules.push(name.to_owned());
+        }
+    }
+    modules.sort();
+    assert!(!modules.is_empty());
+
+    let tools = discover_tools();
+    assert_eq!(
+        tools.iter().map(|tool| tool.name).collect::<Vec<_>>(),
+        modules
+    );
+    for tool in tools {
+        assert!(!tool.description.is_empty());
+        assert_eq!(tool.command, tool.name.replace('_', "-"));
+        assert!(
+            crate_root
+                .join("tests")
+                .join(format!("{}.rs", tool.name))
+                .is_file()
+        );
+    }
+    Ok(())
+}

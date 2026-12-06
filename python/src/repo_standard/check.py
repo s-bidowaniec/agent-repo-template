@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from repo_standard import data as data_mod
 from repo_standard import (
+    changelog,
     dependencies,
     docs,
     drift,
@@ -18,6 +18,7 @@ from repo_standard import (
     ratchet,
     test_tiers,
 )
+from repo_standard import data as data_mod
 from repo_standard.config import ConfigError, RepoConfig, load_answers, load_config
 from repo_standard.findings import SEVERITY_ORDER, Finding
 
@@ -109,6 +110,7 @@ def run_check(root: Path, options: CheckOptions | None = None) -> Report:
     found += docs.check_agents(root, cfg)
     found += docs.check_placeholders(root)
     found += docs.check_links(root, cfg)
+    found += changelog.check_configured_changelog(root, cfg.generated_aggregates, opts.merge_base)
     found += test_tiers.check_test_tiers(root, cfg)
     found += error_codes.check_error_catalog(root)
     found += data_mod.check_data(root, cfg)
