@@ -13,3 +13,23 @@ mod tests {
         assert!(!super::version().is_empty());
     }
 }
+
+/// A discovered handler and the metadata exposed by adapters.
+pub struct Tool {
+    /// Tool name, used as the suffix for MCP registration.
+    pub name: &'static str,
+    /// CLI command spelling.
+    pub command: &'static str,
+    /// First line of the module documentation.
+    pub description: &'static str,
+    /// Shared handler for CLI and MCP adapters.
+    pub run: fn(&str) -> String,
+}
+
+include!(concat!(env!("OUT_DIR"), "/tool_registry.rs"));
+
+/// Return public tool modules in deterministic name order.
+#[must_use]
+pub fn discover_tools() -> &'static [Tool] {
+    TOOLS
+}

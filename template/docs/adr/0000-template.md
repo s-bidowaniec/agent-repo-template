@@ -1,11 +1,20 @@
+---
+title: Decision template
+summary: Decision record structure and evidence
+section: Decisions
+status: Proposed
+---
+
 # ADR NNNN. Decision title
 
-- Status: Proposed | Accepted | Superseded by NNNN
 - Date: YYYY-MM-DD
 - Decision owner: role (and reviewer)
 - Evidence: issue, PR, affected contracts and consumers
 
 ## Context
+
+Copy this file to a uniquely numbered decision file. Change `title` and `summary` in the
+front matter and update `status` after review.
 
 The problem, the invariants that must hold, and constraints already accepted.
 

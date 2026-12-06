@@ -27,6 +27,6 @@ Record the independent review by a different model and the exact PR head SHA it 
 
 - [ ] Small, single-purpose change; no unrelated edits.
 - [ ] Tests added or updated first; `just check` passes locally.
-- [ ] Public behavior documented (docstrings, docs/, CHANGELOG.md under "Unreleased").
+- [ ] Public behavior documented (docstrings, docs/, and a changelog fragment when applicable).
 - [ ] No real data, secrets, local paths or personal data in the diff.
-- [ ] Claim released or handed off (see docs/claims.md).
+- [ ] Claim released or handed off (see docs/parallel-work.md).

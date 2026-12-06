@@ -1,6 +1,12 @@
+---
+title: Adopt platform contract v1
+summary: Decision to implement the shared platform contract
+section: Decisions
+status: Accepted
+---
+
 # ADR 0001. Adopt platform contract v1
 
-- Status: Accepted
 - Date: YYYY-MM-DD
 - Decision owner: repository owner
 

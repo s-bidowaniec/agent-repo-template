@@ -1,3 +1,9 @@
+---
+title: Test-driven changes
+summary: Test-first workflow and fixture rules
+section: Workflow
+---
+
 # Test-driven changes
 
 ## Loop

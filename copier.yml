@@ -19,6 +19,11 @@ _exclude:
   - .git
   - "*.pyc"
   - __pycache__
+  # Exclude former seed paths from both sides of updates so legacy files stay intact.
+  - /llms.txt
+  - /docs/index.md
+  - /docs/claims.md
+  - /docs/adr/README.md
   - "@% if forge == 'forgejo' %@/.github/workflows@% endif %@"
   - "@% if forge == 'forgejo' %@/.github/pull_request_template.md@% endif %@"
   - "@% if forge == 'github' %@/.forgejo@% endif %@"
@@ -32,6 +37,10 @@ _exclude:
   - "@% if profile == 'rust' or python_layout == 'src' %@/python@% endif %@"
   - "@% if profile == 'rust' or python_layout != 'src' %@/src@% endif %@"
   - "@% if profile == 'rust' or python_layout != 'src' %@/tests/unit@% endif %@"
+  - "@% if profile == 'assets' %@/python/src/@{ python_import }@/tools@% endif %@"
+  - "@% if profile == 'assets' %@/src/@{ python_import }@/tools@% endif %@"
+  - "@% if profile == 'assets' %@/python/tests/test_tool_*.py@% endif %@"
+  - "@% if profile == 'assets' %@/tests/unit/test_tool_*.py@% endif %@"
   - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-MIT@% endif %@"
   - "@% if license_profile != 'MIT OR Apache-2.0' %@/LICENSE-APACHE@% endif %@"
   - "@% if license_profile != 'LicenseRef-Proprietary' %@/LICENSE@% endif %@"
@@ -43,11 +52,10 @@ _exclude:
   - "@% if adopt_existing %@/docs/adr@% endif %@"
   - "@% if adopt_existing %@/README.md@% endif %@"
   - "@% if adopt_existing %@/CHANGELOG.md@% endif %@"
-  - "@% if adopt_existing %@/llms.txt@% endif %@"
-  - "@% if adopt_existing %@/docs/index.md@% endif %@"
   - "@% if adopt_existing %@/docs/onboarding.md@% endif %@"
   - "@% if adopt_existing %@/docs/glossary.md@% endif %@"
-  - "@% if adopt_existing %@/docs/claims.md@% endif %@"
+  - "@% if adopt_existing %@/changelog.d@% endif %@"
+  - "@% if adopt_existing %@/docs/claims@% endif %@"
   - "@% if adopt_existing %@/planning@% endif %@"
   - "@% if adopt_existing %@/LICENSE@% endif %@"
   - "@% if adopt_existing %@/Cargo.toml@% endif %@"
@@ -60,18 +68,17 @@ _skip_if_exists:
   - README.md
   - CHANGELOG.md
   - LICENSE*
-  - llms.txt
   - AGENTS.md
   - pyproject.toml
   - Cargo.toml
   - justfile
   - .gitignore
   - .repo-standard.toml
-  - docs/index.md
   - docs/onboarding.md
   - docs/adr/**
   - docs/glossary.md
-  - docs/claims.md
+  - changelog.d/**
+  - docs/claims/**
   - planning/**
   - python/**
   - crates/**

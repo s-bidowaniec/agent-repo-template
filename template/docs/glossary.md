@@ -1,3 +1,9 @@
+---
+title: Glossary
+summary: Shared repository terms
+section: Reference
+---
+
 # Glossary
 
 Domain terms used in code and docs. Keep external-format terms in their original spelling and give the English identifier used in code.

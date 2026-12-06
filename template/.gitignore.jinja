@@ -10,6 +10,15 @@ __pycache__/
 build/
 dist/
 
+@% if not adopt_existing %@
+# Generated documentation
+/llms.txt
+/docs/index.md
+/docs/claims.md
+/docs/adr/README.md
+/docs/tools.md
+
+@% endif %@
 # Local configuration and secrets (never commit)
 .env
 .env.*

@@ -1,3 +1,9 @@
+---
+title: Platform contract
+summary: Shared schemas, wire conventions, and compatibility rules
+section: Reference
+---
+
 <!-- Managed by agent-repo-template @{ standard_version }@. Do not edit; request changes upstream. -->
 # Platform contract v1
 
@@ -225,7 +231,7 @@ Adapters between agents, or between an agent and a tool, use a typed status enum
   - JSON Schemas
   - config keys and environment variables
   - library APIs
-- **Breaking changes** need an ADR, a major version, and a `### Breaking` entry in `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
+- **Breaking changes** need an ADR, a major version, and a `.breaking.md` [changelog fragment](parallel-work.md#release-notes).
   Deprecated flags and fields keep working for at least one minor release and log `event = "deprecation"`.
 - **Lockfiles.** Applications commit `uv.lock` / `Cargo.lock`. Python floor and Rust MSRV are declared (`requires-python`, `rust-version`).
 - **Contract version.** This contract is `platform-contract/1`. A repository states the version it implements in `AGENTS.md`. A new major version of the contract comes with a migration note.

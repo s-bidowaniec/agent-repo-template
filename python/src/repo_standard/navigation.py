@@ -118,6 +118,7 @@ def _check_llms(docs: Documents, settings: dict[str, Any]) -> list[Finding]:
         for path in docs.tracked
         if path.suffix.lower() == ".md"
         and path.is_relative_to(docs.root / "docs")
+        and path != docs.root / "docs/parallel-work.md"
         and (
             path in archive_paths
             or not any(path.is_relative_to(item.parent) for item in archive_paths)
@@ -342,7 +343,11 @@ def check_navigation(root: Path, cfg: RepoConfig) -> list[Finding]:
         ]
     try:
         docs = Documents(root, tracked_paths(root))
-        found = _check_llms(docs, settings) + _check_adrs(docs, settings)
+        found = (
+            []
+            if cfg.generated_aggregates
+            else _check_llms(docs, settings) + _check_adrs(docs, settings)
+        )
         if "work_plan" in settings:
             found.extend(_check_work_plan(docs, cfg, settings["work_plan"]))
     except (OSError, UnicodeError, subprocess.CalledProcessError, ConfigError) as exc:

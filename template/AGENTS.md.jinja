@@ -9,10 +9,10 @@ Standard: **repo-standard/@{ standard_version }@**, runtime contract **platform-
 
 ## Read first
 
-1. [docs/index.md](docs/index.md): map of the docs and where each kind of task starts.
+1. [docs/parallel-work.md](docs/parallel-work.md): claims, documentation and release notes.
 2. [docs/coding-style.md](docs/coding-style.md): rules for code you write here.
 3. [docs/PLATFORM_CONTRACT.md](docs/PLATFORM_CONTRACT.md): CLI envelope, error codes, MCP, logs, config.
-4. Active decisions: [docs/adr/README.md](docs/adr/README.md).
+4. Active decisions: source files in `docs/adr/`.
 
 ## Commands
 
@@ -25,19 +25,26 @@ Standard: **repo-standard/@{ standard_version }@**, runtime contract **platform-
 | Format | `just fmt` |
 | Cross-language contract | `just contract` |
 | Docs, data and conformance | `just docs`, `just data`, `just conformance` |
+| Generate local documentation | `just docs-generate` |
 
 If `just` is not installed, use `uvx --from rust-just just <recipe>`.
 
 ## Rules
 
-1. **Claim before you change.** Work only on an issue that is `status:ready`. Record your claim in the issue ([docs/claims.md](docs/claims.md) explains how), and work in your own branch or worktree (`git worktree add ../<repo>-<issue> -b <type>/<issue>-<slug>`). Never edit another session's worktree.
+1. **Claim before you change.** Work only on an issue that is `status:ready`. Record your claim in the issue and your [claim file](docs/parallel-work.md#claims), and work in your own branch or worktree (`git worktree add ../<repo>-<issue> -b <type>/<issue>-<slug>`). Never edit another session's worktree.
 2. **Test first.** Write the failing test on the public interface, then the code ([docs/tdd.md](docs/tdd.md)).
 3. **Small, single-purpose changes.** One issue per PR. No drive-by refactors.
-4. **Contracts are sacred.** Changing a CLI command, MCP tool, schema, error code, config key or environment variable means updating the schema and tests, plus an ADR and CHANGELOG entry if the change is breaking.
+4. **Contracts are sacred.** Changing a CLI command, MCP tool, schema, error code, config key or environment variable means updating the schema and tests, plus an ADR and changelog fragment if the change is breaking.
 5. **stdout is for the envelope.** Logs go to stderr as JSON lines. Never use `print`.
 6. **English only** in code, docs, commits, issues and messages ([docs/coding-style.md](docs/coding-style.md#language)).
 7. **Ask instead of guessing** when requirements conflict. Write the question in the issue and stop on that item.
 8. **Never** push to `main`, rewrite shared history, disable a check to make CI pass, or commit secrets.
+
+## Add files, do not edit aggregates
+
+- Add a unique fragment under `changelog.d/` for each user-visible change. Release preparation assembles `CHANGELOG.md`.
+- Keep each claim in `docs/claims/<issue>.md`. Give each document front matter and each tool its own module and test file.
+- Use `just docs-generate` to refresh local indexes and the tool reference. See [parallel work](docs/parallel-work.md) for input formats.
 
 ## Data
 
@@ -64,7 +71,7 @@ If `just` is not installed, use `uvx --from rust-just just <recipe>`.
 
 - `just check` passes locally. Paste the summary into the PR.
 - Fill in the PR template: what and why, contract impact, verification (RED, then GREEN).
-- Update `CHANGELOG.md` under "Unreleased" for user-visible changes.
+- Add the user-visible changes to your changelog fragment.
 
 ## Handoff
 
@@ -72,4 +79,4 @@ When you stop, even mid-task, leave the next session able to continue without yo
 
 - Push your branch, or record the worktree path.
 - Write a handoff note in the issue with: state (done, remaining), the exact commands run and their results, open questions, and the next step.
-- Update or release your claim in [docs/claims.md](docs/claims.md).
+- Update or remove your issue's [claim file](docs/parallel-work.md#claims).

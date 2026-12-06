@@ -27,7 +27,7 @@ private inventory, project data, machine paths or credentials: it is public.
 ## Rules
 
 1. Work on a branch `<type>/<issue>-<slug>`; open a PR; never push to `main`; never merge your own PR.
-2. A change to `template/` that affects generated files needs a test in `python/tests/` and a CHANGELOG entry.
+2. A change to `template/` that affects generated files needs a test in `python/tests/` and a fragment in `changelog.d/`. Prepare the release history with `repo-standard changelog --release VERSION DATE --write`.
 3. Exact files are refreshed by `copier update`; keep seed files minimal because repositories own them.
 4. Releases are immutable tags `vX.Y.Z` (candidates `vX.Y.ZrcN`); never move a tag. Pin third-party actions by full SHA.
 5. Update tool pins only in `standard/toolchain.toml`, with a smoke test of the whole set.

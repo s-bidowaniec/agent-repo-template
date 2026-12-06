@@ -1,0 +1,10 @@
+//! Verify the individual tool through the public registry.
+
+use @{ project_slug | replace('-', '_') }@::discover_tools;
+
+#[test]
+fn ping_returns_message() {
+    let ping = discover_tools().iter().find(|tool| tool.name == "ping");
+    assert_eq!(ping.map(|tool| (tool.run)("hello")), Some("hello".into()));
+    assert_eq!(ping.map(|tool| (tool.run)("")), Some("ready".into()));
+}

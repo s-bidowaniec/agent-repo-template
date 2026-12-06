@@ -6,7 +6,7 @@ Humans and coding agents follow the same process. Agents should also read [AGENT
 
 1. **Pick or open an issue.** Use the [issue forms](.github/ISSUE_TEMPLATE/). Triage adds one `type:`, one `priority:` and at least one `area:` label ([docs/github-governance.md](docs/github-governance.md)).
 2. **Ready check.** Start implementing only when the issue meets the [Definition of Ready](docs/definition-of-ready.md) and has `status:ready`.
-3. **Claim.** Assign yourself or record the agent session in [docs/claims.md](docs/claims.md). Set `status:in-progress`.
+3. **Claim.** Assign yourself or record the agent session using the [claim workflow](docs/parallel-work.md#claims). Set `status:in-progress`.
 4. **Branch.** Create `<type>/<issue>-<short-slug>` from an up-to-date `main`, for example `feat/42-read-text-command`. Use a separate git worktree per parallel task.
 5. **Test first, then code** ([docs/tdd.md](docs/tdd.md)). Follow the [coding style](docs/coding-style.md).
 6. **Verify.** `just check` must pass. CI runs the same recipes on Linux and Windows.

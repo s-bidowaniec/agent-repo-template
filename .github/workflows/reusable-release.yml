@@ -36,6 +36,13 @@ jobs:
           bash "$bootstrap/install-uv" "$bootstrap/toolchain.toml"
       - run: uv sync --locked --all-packages
       - run: uv run --locked repo-standard task release-check
+      - run: uv run --locked repo-standard generate-docs --if-enabled --output-dir "$RUNNER_TEMP/generated-docs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: generated-documentation
+          path: ${{ runner.temp }}/generated-docs
+          retention-days: 14
+          if-no-files-found: ignore
       - run: uv run --locked repo-standard task build
       - name: Verify the installed release wheel
         run: uv run --locked repo-standard task smoke

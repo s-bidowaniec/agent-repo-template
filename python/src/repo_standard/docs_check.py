@@ -316,10 +316,12 @@ def check_tree(
     *,
     use_git: bool = True,
     forge: str = "github",
+    generated: dict[str, str] | None = None,
 ) -> list[str]:
     """Return one plain-text problem line per violated invariant."""
     root = root.resolve()
     problems: list[str] = []
+    virtual = {root / name: body for name, body in (generated or {}).items()}
     tracked: set[Path] | None = None
     if use_git:
         try:
@@ -356,14 +358,18 @@ def check_tree(
     def validate_target(target: Path) -> str | None:
         if not target.is_relative_to(root) or not target.resolve().is_relative_to(root):
             return "outside repository"
+        if target in virtual:
+            return None
         if not target.exists():
             return "missing"
         if known_paths is not None and target not in known_paths:
             return "untracked"
         return None
 
-    texts: dict[Path, str] = {}
+    texts = dict(virtual)
     for path in markdown:
+        if path in virtual:
+            continue
         try:
             if not path.resolve().is_relative_to(root):
                 problems.append(

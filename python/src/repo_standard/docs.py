@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from importlib import resources
 from pathlib import Path
 
-from repo_standard.config import RepoConfig
+from repo_standard.aggregates import OUTPUTS, check_outputs, render_docs
+from repo_standard.config import ConfigError, RepoConfig
 from repo_standard.docs_check import check_tree
 from repo_standard.findings import Finding
 from repo_standard.navigation import check_navigation
@@ -42,7 +44,7 @@ def check_required_files(root: Path, cfg: RepoConfig) -> list[Finding]:
     return [
         Finding("STD-010.missing-file", name, "required file is missing")
         for name in names
-        if not (root / name).is_file()
+        if not (cfg.generated_aggregates and name in OUTPUTS) and not (root / name).is_file()
     ]
 
 
@@ -54,7 +56,10 @@ def check_agents(root: Path, cfg: RepoConfig) -> list[Finding]:
         text = read_text(root, "AGENTS.md")
         have = {m.group(1).strip() for m in HEADING.finditer(text)}
         rules = load_rules()
-        required = list(dict(rules["agents_sections"])["required"])  # type: ignore[call-overload]
+        sections = dict(rules["agents_sections"])  # type: ignore[call-overload]
+        required = list(sections["required"])
+        if cfg.generated_aggregates:
+            required.extend(sections["generated_aggregates"])
         for section in required:
             if section not in have:
                 findings.append(
@@ -101,8 +106,17 @@ def check_placeholders(root: Path) -> list[Finding]:
 
 def check_links(root: Path, cfg: RepoConfig | None = None) -> list[Finding]:
     """Check links, anchors and configured navigation."""
-    findings = []
-    for problem in check_tree(root, forge=cfg.forge if cfg is not None else "github"):
+    findings: list[Finding] = []
+    generated = None
+    if cfg is not None and cfg.generated_aggregates:
+        try:
+            generated = render_docs(root, cfg)
+            findings.extend(check_outputs(root, generated))
+        except (ConfigError, OSError, UnicodeError, subprocess.CalledProcessError) as exc:
+            return [Finding("STD-010.aggregate-input", "docs/", str(exc))]
+    for problem in check_tree(
+        root, forge=cfg.forge if cfg is not None else "github", generated=generated
+    ):
         path = problem.split(":", 1)[0]
         findings.append(Finding("STD-010.docs-link", path, problem, detail=problem))
     return findings + (check_navigation(root, cfg) if cfg is not None else [])
