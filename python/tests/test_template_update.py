@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -87,6 +88,87 @@ def test_rc15_forgejo_update_preserves_ratchet_state(tmp_path: Path) -> None:
     assert baseline.read_bytes() == initialized
     assert load_config(dst).raw["checks"]["python_ratchet"] is True
     assert not list(dst.rglob("*.rej"))
+
+
+_LIGHT_JOBS = {("standard", "conformance"), ("review", "gate"), ("quality", "gate")}
+
+
+def _forgejo_runs_on(dst: Path) -> dict[tuple[str, str], str]:
+    runs_on = {}
+    for path in sorted((dst / ".forgejo/workflows").glob("*.yml")):
+        # BaseLoader keeps the Actions key `on` as a string and constructs only plain data.
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # noqa: S506
+        for job_id, job in workflow["jobs"].items():
+            runs_on[(path.stem, job_id)] = job["runs-on"]
+    return runs_on
+
+
+def test_forgejo_light_runner_survives_successive_updates(tmp_path: Path) -> None:
+    """Inherited light runners follow forgejo_runner; explicit overrides persist across updates."""
+    source = make_template(tmp_path / "tpl", base_tag="v1.0.0rc18", candidate_tag="v1.0.0rc19")
+    dst = tmp_path / "project"
+    run_copy(
+        str(source),
+        dst,
+        vcs_ref="v1.0.0rc18",
+        data={
+            "project_slug": "demo-tool",
+            "description": "Synthetic light runner consumer",
+            "forge": "forgejo",
+            "standard_version": "1.0.0rc18",
+            "standard_sha": git(source, "rev-parse", "v1.0.0rc18^{commit}").strip(),
+        },
+        defaults=True,
+        quiet=True,
+    )
+    git(dst, "init", "-q", "-b", "main")
+    git(dst, "add", "-A")
+    git(dst, "commit", "-qm", "Adopt rc18")
+    tags = iter(f"v1.0.0rc{n}" for n in range(19, 30))
+
+    def update(**data: str) -> tuple[dict[tuple[str, str], str], dict[str, Any]]:
+        tag = next(tags)
+        if tag != "v1.0.0rc19":
+            git(source, "commit", "--allow-empty", "-qm", f"release {tag}")
+            git(source, "tag", tag)
+        run_update(dst, vcs_ref=tag, data=data, defaults=True, overwrite=True, quiet=True)
+        assert not list(dst.rglob("*.rej"))
+        git(dst, "add", "-A")
+        git(dst, "commit", "--allow-empty", "-qm", f"Update to {tag}")
+        workflows = "".join(p.read_text() for p in (dst / ".forgejo/workflows").glob("*.yml"))
+        assert 'runs-on: ""' not in workflows
+        return _forgejo_runs_on(dst), load_answers(dst)
+
+    # (update data, expected light label, expected Linux label, recorded light answer)
+    steps: list[tuple[dict[str, str], str, str, str | None]] = [
+        # Update a pre-question repository with defaults: everything stays on forgejo_runner.
+        ({}, "self-hosted", "self-hosted", None),
+        # A later forgejo_runner change moves the inherited light jobs with it.
+        (
+            {"forgejo_runner": "replacement-runner"},
+            "replacement-runner",
+            "replacement-runner",
+            None,
+        ),
+        # An explicit override is recorded and survives later forgejo_runner changes.
+        ({"forgejo_light_runner": "light"}, "light", "replacement-runner", "light"),
+        ({"forgejo_runner": "next-runner"}, "light", "next-runner", "light"),
+        ({}, "light", "next-runner", "light"),
+        # An explicit empty answer resets to inheritance instead of rendering an empty label.
+        ({"forgejo_light_runner": ""}, "next-runner", "next-runner", None),
+        ({"forgejo_runner": "final-runner"}, "final-runner", "final-runner", None),
+        # A padded explicit label is trimmed in the workflows and in the recorded answer,
+        # and the trimmed answer is kept by the next update.
+        ({"forgejo_light_runner": " light "}, "light", "final-runner", "light"),
+        ({}, "light", "final-runner", "light"),
+        # A whitespace-only answer is an omitted inheritance answer.
+        ({"forgejo_light_runner": "  "}, "final-runner", "final-runner", None),
+    ]
+    for data, light, linux, recorded in steps:
+        runs_on, answers = update(**data)
+        assert runs_on == {**dict.fromkeys(_LIGHT_JOBS, light), ("quality", "linux"): linux}, data
+        assert answers.get("forgejo_light_runner") == recorded, data
+    assert check_drift(dst) == []
 
 
 def _commit_rc11_workflow_layout(source: Path, ci_rel: str, standard_rel: str) -> str:

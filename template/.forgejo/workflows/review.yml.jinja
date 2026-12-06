@@ -19,7 +19,7 @@ concurrency:
 jobs:
   gate:
     name: gate
-    runs-on: @{ forgejo_runner | tojson }@
+    runs-on: @{ ((forgejo_light_runner | default('', true) | trim) or forgejo_runner) | tojson }@
     timeout-minutes: 20
     steps:
       - name: Install pinned uv

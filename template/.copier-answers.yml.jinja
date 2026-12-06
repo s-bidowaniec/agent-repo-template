@@ -1,2 +1,11 @@
 # Managed by Copier; do not edit by hand.
-@{ _copier_answers | to_nice_yaml -}@
+@# An empty forgejo_light_runner inherits forgejo_runner; omit it so later updates keep inheriting. #@
+@# An explicit label is stored trimmed, matching the runs-on value the workflows render. #@
+@% set answers = dict(_copier_answers) %@
+@% set light_runner = answers.get('forgejo_light_runner') | default('', true) | trim %@
+@% if light_runner %@
+@% set _ = answers.update({'forgejo_light_runner': light_runner}) %@
+@% else %@
+@% set _ = answers.pop('forgejo_light_runner', none) %@
+@% endif %@
+@{ answers | to_nice_yaml -}@

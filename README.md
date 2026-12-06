@@ -37,6 +37,10 @@ just standard-update 1.0.1 -d forge=forgejo -d forgejo_runner=self-hosted -d rev
 uv run repo-standard check --root .
 ```
 
+Forgejo answers: `forgejo_runner` (Linux quality job), `forgejo_light_runner` (conformance, review
+gate and quality gate aggregator; empty means `forgejo_runner`), `forgejo_windows_runner` (Windows
+quality job) and `forgejo_url` (optional server URL fallback).
+
 For repositories with an older update recipe, see [Updating an existing repository](docs/standard-ownership.md#updating-an-existing-repository).
 
 ## What you get

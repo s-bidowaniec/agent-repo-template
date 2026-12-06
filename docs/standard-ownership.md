@@ -157,7 +157,14 @@ See the [Fiona 1.10.1 release files](https://pypi.org/project/fiona/1.10.1/#file
 Set `forge=forgejo` in Copier for a private Forgejo repository. The public standard still comes
 from the pinned GitHub release. The generated workflows use the server and API URLs supplied by
 Forgejo Actions. Set `forgejo_url` if a server URL fallback is needed. Set `forgejo_runner` to the
-label registered with Forgejo Actions. It defaults to `self-hosted` for all three workflows.
+label registered with Forgejo Actions. It defaults to `self-hosted` and selects the runner for the
+Linux quality job. Set `forgejo_light_runner` to move the light jobs to another label: the
+`standard / conformance` job, the `review / gate` job and the `quality / gate` aggregator. It
+defaults to empty, which means the light jobs use the current `forgejo_runner` value when the
+workflows are rendered. An empty answer is not written to `.copier-answers.yml`, so a later change
+of `forgejo_runner` moves the light jobs too. An explicit label is trimmed of surrounding
+whitespace, because Forgejo matches labels exactly, then recorded and kept by later updates. A
+whitespace-only answer counts as empty. Pass `-d forgejo_light_runner=` to drop an override and inherit `forgejo_runner` again.
 Each workflow downloads the uv archive pinned in `standard/toolchain.toml`, verifies its SHA-256,
 and prepends it to the job PATH. Runners need Bash, Git, curl, a SHA-256 utility and an archive
 extractor (tar on Linux, unzip on Windows). The quality job also checks for gitleaks 8.21.2 and
