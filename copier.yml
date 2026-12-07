@@ -125,6 +125,16 @@ forgejo_runner:
   when: "@{ forge == 'forgejo' }@"
   help: Runner label for the Forgejo Actions workflows
   default: self-hosted
+forgejo_light_runner:
+  type: str
+  when: "@{ forge == 'forgejo' }@"
+  help: >-
+    Runner label for light Forgejo jobs (standard conformance, review gate, quality gate aggregator);
+    leave empty to use forgejo_runner
+  # Empty means "inherit forgejo_runner"; the workflows resolve it at render time and the
+  # inherited (empty) answer is not recorded in .copier-answers.yml. Surrounding whitespace is
+  # trimmed before rendering and recording, because Forgejo matches runner labels exactly.
+  default: ""
 forgejo_windows_runner:
   type: str
   when: "@{ forge == 'forgejo' and 'windows' in capabilities }@"

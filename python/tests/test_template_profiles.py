@@ -264,6 +264,77 @@ def test_forgejo_workflow_jobs(renderer: Callable[..., Path], runner_label: str 
                 assert f'[[ "$gitleaks_version" != "{pins["gitleaks"]}" ]]' in check["run"]
 
 
+LIGHT_JOBS = {("standard", "conformance"), ("review", "gate"), ("quality", "gate")}
+
+
+def _forgejo_runs_on(out: Path) -> dict[tuple[str, str], str]:
+    runs_on = {}
+    for path in sorted((out / ".forgejo/workflows").glob("*.yml")):
+        # BaseLoader keeps the Actions key `on` as a string and constructs only plain data.
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # noqa: S506
+        for job_id, job in workflow["jobs"].items():
+            runs_on[(path.stem, job_id)] = job["runs-on"]
+    return runs_on
+
+
+def _assert_conformant(out: Path) -> None:
+    answers = load_answers(out)
+    answers["_src_path"] = "https://github.com/example/agent-repo-template.git"
+    (out / ".copier-answers.yml").write_text(yaml.safe_dump(answers))
+    (out / "uv.lock").write_text(
+        'version = 1\n[[package]]\nname = "repo-standard"\n'
+        f'source = {{ git = "{answers["_src_path"]}?rev={SHA}#{SHA}" }}\n'
+    )
+    git(out, "init", "-q", "-b", "main")
+    git(out, "add", "-A")
+    report = run_check(out)
+    assert report.exit_code() == 0, report.as_dict()
+
+
+@pytest.mark.parametrize("light_answer", [None, "", "  "])
+@pytest.mark.parametrize("runner_label", [None, "linux-x64"])
+def test_forgejo_light_runner_inherits_forgejo_runner(
+    renderer: Callable[..., Path], runner_label: str | None, light_answer: str | None
+) -> None:
+    answers_in = {} if runner_label is None else {"forgejo_runner": runner_label}
+    if light_answer is not None:
+        answers_in["forgejo_light_runner"] = light_answer
+    out = renderer(forge="forgejo", capabilities='["windows"]', **answers_in)
+    expected_runner = runner_label or "self-hosted"
+    answers = load_answers(out)
+    assert answers["forgejo_runner"] == expected_runner
+    # An inherited (empty) answer is not recorded, so later updates keep inheriting.
+    assert "forgejo_light_runner" not in answers
+    assert "forgejo_light_runner" not in (out / ".copier-answers.yml").read_text()
+    runs_on = _forgejo_runs_on(out)
+    assert {job: runs_on[job] for job in LIGHT_JOBS} == dict.fromkeys(LIGHT_JOBS, expected_runner)
+    assert runs_on[("quality", "linux")] == expected_runner
+    assert runs_on[("quality", "windows")] == "windows"
+    assert 'runs-on: ""' not in "".join(
+        p.read_text() for p in (out / ".forgejo/workflows").glob("*.yml")
+    )
+    _assert_conformant(out)
+
+
+@pytest.mark.parametrize("light_answer", ["light", "light ", " light\t"])
+def test_forgejo_light_runner_moves_only_light_jobs(
+    renderer: Callable[..., Path], light_answer: str
+) -> None:
+    out = renderer(forge="forgejo", capabilities='["windows"]', forgejo_light_runner=light_answer)
+    # A pasted label with surrounding whitespace is trimmed before rendering and persisting:
+    # Forgejo matches runner labels exactly, so "light " would never be picked up.
+    assert load_answers(out)["forgejo_light_runner"] == "light"
+    runs_on = _forgejo_runs_on(out)
+    assert {job for job, label in runs_on.items() if label == "light"} == LIGHT_JOBS
+    assert runs_on[("quality", "linux")] == "self-hosted"
+    assert runs_on[("quality", "windows")] == "windows"
+    _assert_conformant(out)
+
+
+def test_github_has_no_forgejo_light_runner(renderer: Callable[..., Path]) -> None:
+    assert "forgejo_light_runner" not in load_answers(renderer())
+
+
 def test_rendered_toolchain_comes_from_standard(renderer: Callable[..., Path]) -> None:
     out = renderer()
     assert (out / ".standard/toolchain.toml").read_bytes() == (
